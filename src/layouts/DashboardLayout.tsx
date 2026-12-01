@@ -1,13 +1,13 @@
-import { useState, useEffect } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
-import DashboardSidebar from '@/components/dashboard/DashboardSidebar';
-import DashboardHeader from '@/components/dashboard/DashboardHeader';
-import { Loader2 } from 'lucide-react';
+import { useState, useEffect } from "react";
+import { Outlet, useNavigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import DashboardSidebar, { type PortalRole } from "@/components/dashboard/DashboardSidebar";
+import DashboardHeader from "@/components/dashboard/DashboardHeader";
+import { Loader2 } from "lucide-react";
 
 interface DashboardLayoutProps {
   isAdmin?: boolean;
-  role?: "student" | "freelancer" | "patient" | "doctor" | "employer"; // 1. Added patient to the TypeScript allowed roles
+  role?: PortalRole;
 }
 
 const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) => {
@@ -15,14 +15,12 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
   const { user, loading, isAdmin: userIsAdmin } = useAuth();
   const navigate = useNavigate();
 
-  // 2. Cleaned up duplicate blocks into a single consolidated route-guard hook
   useEffect(() => {
     if (!loading) {
       if (!user) {
-        // Appends the current layout role context directly to the fallback route
-        navigate(`/auth?role=${role}`); 
+        navigate(isAdmin ? "/admin/login" : `/auth?role=${role === "hr_intern" || role === "software_intern" ? "student" : role}`);
       } else if (isAdmin && !userIsAdmin) {
-        navigate('/dashboard');
+        navigate("/dashboard");
       }
     }
   }, [user, loading, isAdmin, userIsAdmin, navigate, role]);
@@ -35,59 +33,48 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
     );
   }
 
-  if (!user) {
-    return null;
-  }
+  if (!user) return null;
 
-  // 3. Determine header title text dynamically including the new patient state
   const getHeaderTitle = () => {
-    if (isAdmin) return 'Admin Dashboard';
+    if (isAdmin) return "Admin Dashboard";
     switch (role) {
-      case 'doctor':
-        return 'Medical Practitioner Portal';
-      case 'patient':
-        return 'Patient Dashboard';
-      case 'freelancer':
-        return 'Freelancer Dashboard';
-      case 'employer':
-        return 'Employer Workspace';
-      case 'student':
+      case "hr_intern":
+        return "HR Intern Dashboard";
+      case "software_intern":
+        return "Software Intern Dashboard";
+      case "doctor":
+        return "Medical Practitioner Portal";
+      case "patient":
+        return "Patient Dashboard";
+      case "freelancer":
+        return "Freelancer Dashboard";
+      case "employer":
+        return "Employer Workspace";
       default:
-        return 'Employee Dashboard';
+        return "Employee Dashboard";
     }
   };
 
   return (
     <div className="min-h-screen bg-background flex">
-      {/* Desktop Sidebar */}
       <div className="hidden lg:block">
         <DashboardSidebar isAdmin={isAdmin} role={role} />
       </div>
 
-      {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
+        <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
-      {/* Mobile Sidebar */}
       <div
         className={`fixed inset-y-0 left-0 z-50 lg:hidden transform transition-transform duration-300 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <DashboardSidebar isAdmin={isAdmin} role={role} />
       </div>
 
-      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <DashboardHeader
-          title={getHeaderTitle()}
-          role={role}
-          onMenuToggle={() => setSidebarOpen(!sidebarOpen)}
-        />
+        <DashboardHeader title={getHeaderTitle()} role={role} onMenuToggle={() => setSidebarOpen(!sidebarOpen)} />
         <main className="flex-1 p-4 lg:p-6 overflow-auto">
           <Outlet />
         </main>

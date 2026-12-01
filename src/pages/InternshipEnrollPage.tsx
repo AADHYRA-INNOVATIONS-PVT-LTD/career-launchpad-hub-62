@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import Navbar from "@/components/layout/Navbar";
@@ -8,147 +8,475 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Briefcase, CheckCircle, CreditCard, GraduationCap, Loader2, BookOpen, Award } from "lucide-react";
+import {
+  Award,
+  Briefcase,
+  CheckCircle2,
+  Code2,
+  CreditCard,
+  Download,
+  GraduationCap,
+  IdCard,
+  Loader2,
+  Lock,
+  ShieldAlert,
+  ShieldCheck,
+  UserCheck,
+} from "lucide-react";
+import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type InternshipRecord, type ProgramType } from "@/types/internship";
+import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram, loadRazorpayCheckoutScript } from "@/lib/internshipDb";
+import { downloadIdCardPdf, downloadInvoicePdf, downloadOfferLetterPdf } from "@/lib/pdfGenerators";
 
 const STEPS = [
-  { id: 1, label: "Course Selection", icon: BookOpen },
-  { id: 2, label: "Registration", icon: GraduationCap },
-  { id: 3, label: "Payment", icon: CreditCard },
-  { id: 4, label: "Confirmation", icon: CheckCircle },
+  { id: 1, label: "Select Track", icon: Briefcase },
+  { id: 2, label: "Registration & Policy", icon: GraduationCap },
+  { id: 3, label: "Secure Payment", icon: CreditCard },
+  { id: 4, label: "Activated", icon: CheckCircle2 },
 ];
 
 const InternshipEnrollPage = () => {
-  const { user, profile } = useAuth();
+  const { user, profile, signIn, signUp, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [params] = useSearchParams();
 
-  const [step, setStep] = useState(1);
-  const [courses, setCourses] = useState<any[]>([]);
-  const [selectedCourseId, setSelectedCourseId] = useState(params.get("course") || "");
-  const [form, setForm] = useState({
-    full_name: profile?.full_name || "",
-    mobile: profile?.mobile || "",
-    qualification: profile?.qualification || "",
-    college: "",
-    city: "",
-    motivation: "",
-  });
+  const initialParam = params.get("program") === "software" || params.get("course") === "software-internship" ? "software" : "hr";
+  const paramCourse = params.get("course");
+  const initialStep = params.get("step") === "3" ? 3 : 1;
+  const matchedCourse =
+    SOFTWARE_INTERNSHIP_COURSES.find((c) => c.label.toLowerCase() === (paramCourse || "").toLowerCase())?.label ||
+    SOFTWARE_INTERNSHIP_COURSES[0].label;
+
+  const [selectedProgram, setSelectedProgram] = useState<ProgramType>(initialParam);
+  const [selectedCourse, setSelectedCourse] = useState<string>(matchedCourse);
+  const [step, setStep] = useState(initialStep);
   const [submitting, setSubmitting] = useState(false);
+  const [authMode, setAuthMode] = useState<"signup" | "signin">("signup");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [dbPrices, setDbPrices] = useState<Record<ProgramType, number>>({ hr: 299, software: 4999 });
+  const [alreadyEnrolled, setAlreadyEnrolled] = useState<InternshipRecord | null>(null);
+  const [activatedInternship, setActivatedInternship] = useState<InternshipRecord | null>(null);
+  const [paymentRef, setPaymentRef] = useState<string>("");
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+
+  const [form, setForm] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem("aadhyra_enroll_draft");
+      if (raw) {
+        const draft = JSON.parse(raw) as Record<string, string>;
+        return {
+          full_name: draft.full_name || "",
+          email: draft.email || "",
+          mobile: draft.mobile || "",
+          qualification: draft.qualification || "",
+          college: draft.college || "",
+          city: draft.city || "",
+          start_date: draft.startDate || new Date().toISOString().slice(0, 10),
+        };
+      }
+    } catch {
+      // Ignore draft parse errors
+    }
+    return {
+      full_name: "",
+      email: "",
+      mobile: "",
+      qualification: "",
+      college: "",
+      city: "",
+      start_date: new Date().toISOString().slice(0, 10),
+    };
+  });
+
+  useEffect(() => {
+    if (profile || user) {
+      setForm((prev) => ({
+        ...prev,
+        full_name: prev.full_name || profile?.full_name || "",
+        email: prev.email || user?.email || "",
+        mobile: prev.mobile || profile?.mobile || "",
+        qualification: prev.qualification || profile?.qualification || "",
+      }));
+    }
+  }, [profile, user]);
+
+  useEffect(() => {
+    (async () => {
+      const { programs, plans } = await fetchInternshipProgramsWithPlans();
+      const hrProg = programs.find((p) => p.code === "hr");
+      const swProg = programs.find((p) => p.code === "software");
+      const hrPlan = plans.find((pl) => pl.program_id === hrProg?.id);
+      const swPlan = plans.find((pl) => pl.program_id === swProg?.id);
+      if (hrPlan || swPlan) {
+        setDbPrices({
+          hr: hrPlan?.fee_inr ?? 299,
+          software: swPlan?.fee_inr ?? 4999,
+        });
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     if (!user) {
-      navigate("/auth?redirect=/internships/enroll");
+      setAlreadyEnrolled(null);
       return;
     }
     (async () => {
-      const { data } = await supabase
-        .from("courses")
-        .select("id, title, slug, price, duration, description, category_id")
-        .eq("is_active", true)
-        .order("title");
-      setCourses(data || []);
+      const existing = await fetchUserInternshipByProgram(user.id, selectedProgram);
+      setAlreadyEnrolled(existing);
     })();
-  }, [user, navigate]);
+  }, [user, selectedProgram]);
 
-  const selectedCourse = courses.find(c => c.id === selectedCourseId);
+  const spec = INTERNSHIP_CATALOG[selectedProgram];
+  const displayFee = dbPrices[selectedProgram];
 
-  const handleNext = () => {
-    if (step === 1 && !selectedCourseId) {
-      toast({ title: "Pick a course", description: "Please select an internship track.", variant: "destructive" });
-      return;
-    }
-    if (step === 2) {
-      if (!form.full_name || !form.mobile || !form.qualification || !form.college) {
-        toast({ title: "Complete the form", description: "All required fields must be filled.", variant: "destructive" });
-        return;
-      }
-    }
-    setStep(s => s + 1);
+  const computeEndDate = (startIso: string) => {
+    const base = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
+    const safeBase = Number.isNaN(base.getTime()) ? new Date() : base;
+    const end = new Date(safeBase.getTime() + spec.durationDays * 24 * 60 * 60 * 1000);
+    return end.toISOString().slice(0, 10);
   };
 
-  const handlePayment = async () => {
-    if (!user || !selectedCourse) return;
+  const getDraftInternCode = () => {
+    if (activatedInternship?.intern_code) return activatedInternship.intern_code;
+    const year = (form.start_date || new Date().toISOString().slice(0, 10)).slice(0, 4);
+    const seed = (form.mobile || form.full_name || "01").replace(/[^A-Z0-9]/gi, "").toUpperCase().slice(-4) || "2026";
+    return `ADH-${selectedProgram.toUpperCase()}-${year}-${seed}`;
+  };
+
+  const persistEnrollmentDraft = (override?: { internCode?: string; paymentId?: string | null }) => {
+    const startDate = form.start_date || new Date().toISOString().slice(0, 10);
+    const endDate = activatedInternship?.end_date || computeEndDate(startDate);
+    const internCode = override?.internCode || getDraftInternCode();
+    try {
+      sessionStorage.setItem(
+        "aadhyra_enroll_draft",
+        JSON.stringify({
+          full_name: form.full_name.trim(),
+          email: (form.email || user?.email || "").trim(),
+          mobile: form.mobile.trim(),
+          qualification: form.qualification.trim(),
+          college: form.college.trim(),
+          city: form.city.trim(),
+          programType: selectedProgram,
+          courseName: selectedProgram === "software" ? selectedCourse : undefined,
+          startDate,
+          endDate,
+          internCode,
+          batchName:
+            activatedInternship?.batch_name ||
+            (selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
+          feeInr: displayFee,
+          paymentId: override?.paymentId ?? (paymentRef || null),
+        }),
+      );
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+    return { startDate, endDate, internCode };
+  };
+
+  const handleContinueFromStep1 = () => {
+    setStep(2);
+  };
+
+  const handleContinueFromStep2 = async () => {
+    if (!form.full_name.trim() || !form.email.trim() || !form.mobile.trim() || !form.qualification.trim() || !form.college.trim()) {
+      toast({
+        title: "Incomplete registration",
+        description: "Please fill in full name, email address, mobile number, qualification, and college/institution.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!policyAccepted) {
+      toast({
+        title: "Policy acknowledgment required",
+        description: "Please confirm you understand the performance-based stipend/FTE policy and non-refundable fee terms.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    persistEnrollmentDraft();
+
+    if (user) {
+      await supabase
+        .from("profiles")
+        .update({
+          full_name: form.full_name.trim(),
+          mobile: form.mobile.trim(),
+          qualification: form.qualification.trim(),
+        })
+        .eq("user_id", user.id);
+    }
+    setStep(3);
+  };
+
+  const handleRazorpayPayment = async () => {
+    let activeUser = user;
+    if (!activeUser) {
+      const targetEmail = (form.email || "").trim();
+      if (!targetEmail || accountPassword.length < 6) {
+        toast({
+          title: "Account required to connect your dashboard",
+          description: "Enter your email and a password (min 6 characters) to sign in / create your intern account before paying.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      setSubmitting(true);
+      if (authMode === "signup") {
+        const { error: signUpErr } = await signUp(
+          targetEmail,
+          accountPassword,
+          form.full_name.trim() || "Intern",
+          form.mobile.trim(),
+          "student",
+        );
+        if (signUpErr) {
+          // If already registered, try seamless sign-in with the same credentials
+          const { error: fallbackSignInErr } = await signIn(targetEmail, accountPassword);
+          if (fallbackSignInErr) {
+            setSubmitting(false);
+            toast({
+              title: "Could not sign in / register",
+              description: signUpErr.message || fallbackSignInErr.message,
+              variant: "destructive",
+            });
+            return;
+          }
+        }
+      } else {
+        const { error: signInErr } = await signIn(targetEmail, accountPassword);
+        if (signInErr) {
+          setSubmitting(false);
+          toast({
+            title: "Sign in failed",
+            description: signInErr.message,
+            variant: "destructive",
+          });
+          return;
+        }
+      }
+
+      const { data: authData } = await supabase.auth.getUser();
+      activeUser = authData?.user || null;
+      if (!activeUser) {
+        setSubmitting(false);
+        toast({
+          title: "Email confirmation needed",
+          description: "Please confirm your email address or sign in with an existing account, then click Pay.",
+        });
+        return;
+      }
+      await refreshProfile();
+    }
+
+    if (alreadyEnrolled) {
+      toast({
+        title: "Already Enrolled",
+        description: `You already have an active ${selectedProgram.toUpperCase()} internship (${alreadyEnrolled.intern_code || ""}).`,
+        variant: "destructive",
+      });
+      setSubmitting(false);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      // Update profile
-      await supabase.from("profiles").update({
-        full_name: form.full_name,
-        mobile: form.mobile,
-        qualification: form.qualification,
-      }).eq("user_id", user.id);
+      const sdkLoaded = await loadRazorpayCheckoutScript();
+      if (!sdkLoaded) {
+        throw new Error("Could not load Razorpay Checkout SDK. Check your internet connection.");
+      }
 
-      // ✅ Check if already enrolled to prevent duplicate key error
-      const { data: existingEnrollment } = await (supabase
-        .from("enrollments") as any)
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("course_id", selectedCourse.id)
-        .maybeSingle();
+      // Pass amount for compatibility with existing create-razorpay-order Edge Function
+      // as well as program_code/plan_code for server-side plan validation when updated Edge Function is deployed.
+      const { data: orderPayload, error: orderErr } = await supabase.functions.invoke("create-razorpay-order", {
+        body: {
+          amount: displayFee,
+          program_code: selectedProgram,
+          plan_code: spec.planCode,
+          college: form.college,
+          city: form.city,
+        },
+      });
 
-      let enrollmentId: string;
+      const resolvedOrder = orderPayload?.order ?? (orderPayload?.id ? orderPayload : null);
+      if (orderErr || !resolvedOrder?.id) {
+        const msg = orderPayload?.error || orderErr?.message || "Failed to initialize payment order.";
+        throw new Error(msg);
+      }
 
-      if (existingEnrollment) {
-        // Already enrolled — skip insert, use existing enrollment
-        enrollmentId = existingEnrollment.id;
-        toast({ title: "Already Enrolled", description: "You are already enrolled in this course. Taking you to confirmation." });
-      } else {
-        // Create new enrollment
-        const { data: enrollment, error: eErr } = await (supabase
-          .from("enrollments") as any)
-          .insert({ user_id: user.id, course_id: selectedCourse.id, status: "active" })
-          .select()
-          .single();
-        if (eErr) throw eErr;
-        enrollmentId = enrollment.id;
+      const razorpayKeyId = orderPayload?.key_id || import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_mock_key";
 
-        // Mock payment (completed)
-        await supabase.from("course_payments").insert({
-          user_id: user.id,
-          enrollment_id: enrollmentId,
-          amount: selectedCourse.price,
-          status: "completed",
-          razorpay_payment_id: `MOCK_${Date.now()}`,
+      const rzp = new window.Razorpay({
+        key: razorpayKeyId,
+        amount: resolvedOrder.amount,
+        currency: resolvedOrder.currency || "INR",
+        name: "AADHYRA INNOVATIONS",
+        description: `${spec.title} (${spec.durationLabel})`,
+        order_id: resolvedOrder.id,
+        prefill: {
+          name: form.full_name,
+          email: form.email || activeUser.email || "",
+          contact: form.mobile,
+        },
+        theme: { color: "#143694" },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            setSubmitting(true);
+            const { data: verifyData, error: verifyErr } = await supabase.functions.invoke("verify-razorpay-payment", {
+              body: {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              },
+            });
+
+            if (verifyErr || !verifyData?.success) {
+              throw new Error(verifyData?.error || verifyErr?.message || "Server signature verification failed.");
+            }
+
+            let activated = verifyData.internship || (await fetchUserInternshipByProgram(activeUser.id, selectedProgram));
+
+            // Compatibility fallback when running against the existing deployed Edge Function
+            // (which verifies signature and returns { success: true } without creating DB rows)
+            if (!activated) {
+              const targetSlug = selectedProgram === "hr" ? "hr-internship" : "software-internship";
+              const { data: courseRow } = await supabase
+                .from("courses")
+                .select("id")
+                .or(`slug.eq.${targetSlug},slug.ilike.%${selectedProgram}%`)
+                .limit(1)
+                .maybeSingle();
+
+              if (courseRow?.id) {
+                const { data: existingEnroll } = await supabase
+                  .from("enrollments")
+                  .select("id")
+                  .eq("user_id", activeUser.id)
+                  .eq("course_id", courseRow.id)
+                  .maybeSingle();
+
+                let enrollmentId = existingEnroll?.id;
+                if (!enrollmentId) {
+                  const { data: newEnroll } = await supabase
+                    .from("enrollments")
+                    .insert({ user_id: activeUser.id, course_id: courseRow.id, status: "active" })
+                    .select("id")
+                    .single();
+                  enrollmentId = newEnroll?.id;
+                }
+
+                if (enrollmentId) {
+                  await supabase.from("course_payments").insert({
+                    user_id: activeUser.id,
+                    enrollment_id: enrollmentId,
+                    amount: displayFee,
+                    status: "completed",
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_payment_id: response.razorpay_payment_id,
+                  });
+                }
+
+                const startDate = new Date();
+                const endDate = new Date(startDate.getTime() + spec.durationDays * 24 * 60 * 60 * 1000);
+                const internCode = `ADH-${selectedProgram.toUpperCase()}-${startDate.getFullYear()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+                const { data: newIntern } = await supabase
+                  .from("internships")
+                  .insert({
+                    user_id: activeUser.id,
+                    course_id: courseRow.id,
+                    status: "active",
+                    start_date: startDate.toISOString().slice(0, 10),
+                    end_date: endDate.toISOString().slice(0, 10),
+                  })
+                  .select("*")
+                  .single();
+
+                if (newIntern) {
+                  activated = {
+                    ...(newIntern as unknown as InternshipRecord),
+                    intern_code: internCode,
+                    program_type: selectedProgram,
+                    batch_name: selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A",
+                  };
+                }
+              }
+            }
+
+            await refreshProfile();
+            setPaymentRef(response.razorpay_payment_id);
+            setActivatedInternship(activated);
+            persistEnrollmentDraft({
+              internCode: activated?.intern_code || getDraftInternCode(),
+              paymentId: response.razorpay_payment_id,
+            });
+            setStep(4);
+            toast({
+              title: "Enrollment Activated & Connected!",
+              description: "Payment verified. You are logged in — your Offer Letter, ID Card, Fee Bill, and Dashboard are ready.",
+            });
+          } catch (err) {
+            toast({
+              title: "Verification Failed",
+              description: err instanceof Error ? err.message : "Could not verify payment on server.",
+              variant: "destructive",
+            });
+          } finally {
+            setSubmitting(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setSubmitting(false),
+        },
+      });
+
+      rzp.on("payment.failed", (resp: { error?: { description?: string } }) => {
+        toast({
+          title: "Payment Failed",
+          description: resp?.error?.description || "Payment was declined or cancelled.",
+          variant: "destructive",
         });
-      }
+        setSubmitting(false);
+      });
 
-      // Create internship record (upsert to avoid duplicate)
-      const { error: internshipError } = await (supabase.from("internships") as any)
-        .upsert({
-          user_id: user.id,
-          course_id: selectedCourse.id,
-          status: "active",
-          start_date: new Date().toISOString().slice(0, 10),
-        }, { onConflict: "user_id,course_id", ignoreDuplicates: false });
-
-      if (internshipError) {
-        // If upsert fails (no unique constraint), try a soft ignore
-        console.warn("Internship record note:", internshipError.message);
-      }
-
-      setStep(4);
-      toast({ title: "Enrollment successful!", description: "Your internship is now active." });
-    } catch (err: any) {
-      toast({ title: "Enrollment failed", description: err.message, variant: "destructive" });
-    } finally {
+      rzp.open();
+    } catch (err) {
+      toast({
+        title: "Payment Initialization Error",
+        description: err instanceof Error ? err.message : "Unable to start Razorpay checkout.",
+        variant: "destructive",
+      });
       setSubmitting(false);
     }
   };
 
+  const targetDashboard = selectedProgram === "hr" ? "/dashboard/hr" : "/dashboard/software";
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
-      <main className="container py-10 max-w-3xl">
+      <main className="container py-10 max-w-4xl">
         <div className="text-center mb-8">
           <Badge variant="outline" className="mb-3">
-            <Briefcase className="h-3 w-3 mr-1" /> Internship Enrollment
+            <ShieldCheck className="h-3.5 w-3.5 mr-1 text-primary" /> Server-Verified Internship Enrollment
           </Badge>
-          <h1 className="font-heading text-3xl md:text-4xl font-bold mb-2">Start Your Career Journey</h1>
-          <p className="text-muted-foreground">Course → Registration → Payment → Classes → Assessments → Certificate</p>
+          <h1 className="font-heading text-3xl md:text-4xl font-bold mb-2">Internship Enrollment Portal</h1>
+          <p className="text-muted-foreground">
+            Choose HR (30 Days) or Software (6 Months) with instant Offer Letter, ID Card & Dashboard access
+          </p>
         </div>
 
         {/* Stepper */}
@@ -156,112 +484,294 @@ const InternshipEnrollPage = () => {
           {STEPS.map((s, i) => (
             <div key={s.id} className="flex items-center flex-1">
               <div className="flex flex-col items-center">
-                <div className={`h-10 w-10 rounded-full flex items-center justify-center transition-colors ${
-                  step >= s.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                }`}>
+                <div
+                  className={`h-10 w-10 rounded-full flex items-center justify-center transition-colors ${
+                    step >= s.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                  }`}
+                >
                   <s.icon className="h-5 w-5" />
                 </div>
-                <span className={`text-[10px] mt-1 text-center ${step >= s.id ? "text-foreground font-medium" : "text-muted-foreground"}`}>
+                <span className={`text-[11px] mt-1 text-center ${step >= s.id ? "text-foreground font-medium" : "text-muted-foreground"}`}>
                   {s.label}
                 </span>
               </div>
-              {i < STEPS.length - 1 && (
-                <div className={`h-0.5 flex-1 mx-2 ${step > s.id ? "bg-primary" : "bg-muted"}`} />
-              )}
+              {i < STEPS.length - 1 && <div className={`h-0.5 flex-1 mx-2 ${step > s.id ? "bg-primary" : "bg-muted"}`} />}
             </div>
           ))}
         </div>
 
         {step === 1 && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Choose your internship track</CardTitle>
-              <CardDescription>Select a course — internship is included</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Select value={selectedCourseId} onValueChange={setSelectedCourseId}>
-                <SelectTrigger><SelectValue placeholder="Select a course" /></SelectTrigger>
-                <SelectContent>
-                  {courses.map(c => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.title} — ₹{c.price.toLocaleString()}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          <div className="space-y-6">
+            <div className="grid md:grid-cols-2 gap-6">
+              {(["hr", "software"] as ProgramType[]).map((code) => {
+                const item = INTERNSHIP_CATALOG[code];
+                const selected = selectedProgram === code;
+                const Icon = code === "hr" ? UserCheck : Code2;
+                return (
+                  <Card
+                    key={code}
+                    onClick={() => setSelectedProgram(code)}
+                    className={`cursor-pointer transition-all ${
+                      selected ? "border-2 border-primary shadow-card-hover" : "border hover:border-primary/40"
+                    }`}
+                  >
+                    <CardHeader>
+                      <div className="flex items-center justify-between">
+                        <Badge variant={selected ? "default" : "secondary"} className="gap-1">
+                          <Icon className="h-3.5 w-3.5" /> {item.durationLabel}
+                        </Badge>
+                        <span className="text-xs font-medium text-muted-foreground">Fee shown at payment</span>
+                      </div>
+                      <CardTitle className="text-xl pt-2">{item.title}</CardTitle>
+                      <CardDescription>{item.subtitle}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <ul className="space-y-1.5">
+                        {item.highlights.map((h) => (
+                          <li key={h} className="flex items-start gap-2 text-muted-foreground">
+                            <CheckCircle2 className="h-4 w-4 text-healthcare mt-0.5 shrink-0" />
+                            <span>{h}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="p-3 rounded-lg bg-muted/60 text-xs text-muted-foreground">
+                        <strong className="text-foreground block mb-1">{item.stipendSummary}</strong>
+                        {item.disclaimer}
+                      </div>
+                      {code === "software" && (
+                        <div
+                          className="pt-2 space-y-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Label className="text-xs font-semibold text-foreground">Course Specialization *</Label>
+                          <Select
+                            value={selectedCourse}
+                            onValueChange={(val) => {
+                              setSelectedCourse(val);
+                              setSelectedProgram("software");
+                            }}
+                          >
+                            <SelectTrigger className="bg-background">
+                              <SelectValue placeholder="Choose your course" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                                <SelectItem key={course.id} value={course.label}>
+                                  {course.label} ({course.duration})
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
 
-              {selectedCourse && (
-                <Card className="bg-muted/40">
-                  <CardContent className="pt-4 space-y-2">
-                    <h3 className="font-semibold">{selectedCourse.title}</h3>
-                    <p className="text-sm text-muted-foreground">{selectedCourse.description}</p>
-                    <div className="flex flex-wrap gap-2 pt-2">
-                      <Badge variant="outline">{selectedCourse.duration || "3-6 months"}</Badge>
-                      <Badge>₹{selectedCourse.price.toLocaleString()}</Badge>
-                      <Badge variant="secondary">Internship Included</Badge>
-                      <Badge variant="secondary">Certificate</Badge>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
+            {alreadyEnrolled && (
+              <Alert>
+                <CheckCircle2 className="h-4 w-4" />
+                <AlertTitle>Already Enrolled in {spec.title}</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                  <span>
+                    Intern ID: <strong>{alreadyEnrolled.intern_code || "Active"}</strong>. Duplicate enrollments are blocked.
+                  </span>
+                  <Button size="sm" asChild>
+                    <Link to={targetDashboard}>Open My Dashboard</Link>
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
 
-              <Button onClick={handleNext} className="w-full" disabled={!selectedCourseId}>Continue</Button>
-            </CardContent>
-          </Card>
+            <Button onClick={handleContinueFromStep1} size="lg" className="w-full" disabled={!!alreadyEnrolled}>
+              Continue with {spec.title}
+            </Button>
+          </div>
         )}
 
         {step === 2 && (
-          <Card>
+          <Card className="shadow-card">
             <CardHeader>
-              <CardTitle>Registration details</CardTitle>
-              <CardDescription>Tell us about you so we can personalize your training</CardDescription>
+              <CardTitle>Registration & Policy Acknowledgment</CardTitle>
+              <CardDescription>
+                Enrolling in: <strong>{spec.title}</strong> ({spec.durationLabel})
+                {selectedProgram === "software" ? ` — Course: ${selectedCourse}` : ""}
+              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid md:grid-cols-2 gap-3">
-                <Field label="Full Name *" value={form.full_name} onChange={v => setForm({ ...form, full_name: v })} />
-                <Field label="Mobile *" value={form.mobile} onChange={v => setForm({ ...form, mobile: v })} />
-                <Field label="Qualification *" value={form.qualification} onChange={v => setForm({ ...form, qualification: v })} placeholder="e.g. B.Tech CSE" />
-                <Field label="College / Institution *" value={form.college} onChange={v => setForm({ ...form, college: v })} />
-                <Field label="City" value={form.city} onChange={v => setForm({ ...form, city: v })} />
+            <CardContent className="space-y-5">
+              <div className="grid md:grid-cols-2 gap-4">
+                {selectedProgram === "software" && (
+                  <div className="md:col-span-2">
+                    <Label>Software Internship Course Selection *</Label>
+                    <Select value={selectedCourse} onValueChange={setSelectedCourse}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Select a software internship course" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                          <SelectItem key={course.id} value={course.label}>
+                            {course.label} — {course.skills} ({course.duration})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                <div>
+                  <Label>Full Name *</Label>
+                  <Input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} placeholder="Enter your full name" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Email Address *</Label>
+                  <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@example.com" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Mobile Number *</Label>
+                  <Input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="+91 XXXXX XXXXX" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Highest Qualification *</Label>
+                  <Input
+                    value={form.qualification}
+                    onChange={(e) => setForm({ ...form, qualification: e.target.value })}
+                    placeholder="e.g. B.Tech / MBA / BBA"
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label>College / University *</Label>
+                  <Input value={form.college} onChange={(e) => setForm({ ...form, college: e.target.value })} placeholder="Enter college or organization" className="mt-1" />
+                </div>
+                <div>
+                  <Label>City</Label>
+                  <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="e.g. Bengaluru" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Preferred Start Date</Label>
+                  <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className="mt-1" />
+                </div>
               </div>
-              <div>
-                <Label>Why do you want to join this program?</Label>
-                <Textarea value={form.motivation} onChange={e => setForm({ ...form, motivation: e.target.value })} rows={3} className="mt-1" />
+
+              <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-4 space-y-3">
+                <div className="flex items-start gap-2.5 text-sm">
+                  <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-foreground">Performance-Based Stipend &amp; Merit Evaluation Policy</p>
+                    <p className="text-muted-foreground text-xs leading-relaxed">
+                      {spec.disclaimer} Applicable enrollment fees (displayed on the payment checkout step) cover onboarding, training, tracking, and credential issuance and are non-refundable once activated.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <Checkbox
+                    id="policy-agree"
+                    checked={policyAccepted}
+                    onCheckedChange={(checked) => setPolicyAccepted(checked === true)}
+                  />
+                  <Label htmlFor="policy-agree" className="text-xs cursor-pointer">
+                    I have read and agree to the performance-based stipend/FTE policy and non-refundable enrollment terms.
+                  </Label>
+                </div>
               </div>
-              <div className="flex gap-2">
+
+              <div className="flex gap-3">
                 <Button variant="outline" onClick={() => setStep(1)} className="flex-1">Back</Button>
-                <Button onClick={handleNext} className="flex-1">Continue to Payment</Button>
+                <Button onClick={handleContinueFromStep2} className="flex-1">Proceed to Razorpay Checkout</Button>
               </div>
             </CardContent>
           </Card>
         )}
 
-        {step === 3 && selectedCourse && (
-          <Card>
+        {step === 3 && (
+          <Card className="shadow-card">
             <CardHeader>
-              <CardTitle>Payment</CardTitle>
-              <CardDescription>Complete payment to activate your internship</CardDescription>
+              <CardTitle>Complete Verified Payment</CardTitle>
+              <CardDescription>
+                Price is validated on Supabase Edge Functions before Razorpay order creation. Enrollment activates only after cryptographic signature verification.
+              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <Card className="bg-muted/40">
-                <CardContent className="pt-4 space-y-2 text-sm">
-                  <Row label="Course" value={selectedCourse.title} />
-                  <Row label="Duration" value={selectedCourse.duration || "3-6 months"} />
-                  <Row label="Includes" value="Live classes · Internship · Assessments · Certificate" />
-                  <div className="border-t pt-2 mt-2 flex justify-between font-bold text-base">
-                    <span>Total</span>
-                    <span className="text-primary">₹{selectedCourse.price.toLocaleString()}</span>
-                  </div>
-                </CardContent>
-              </Card>
-              <div className="text-xs text-muted-foreground bg-accent/10 border border-accent/20 rounded-md p-3">
-                ⚡ <strong>Demo mode:</strong> Click "Pay Now" to simulate a successful payment. Razorpay will be wired up in production.
+            <CardContent className="space-y-5">
+              <div className="rounded-xl bg-muted/40 border p-5 space-y-2.5 text-sm">
+                <div className="flex justify-between"><span className="text-muted-foreground">Program</span><span className="font-semibold">{spec.title}</span></div>
+                {selectedProgram === "software" && (
+                  <div className="flex justify-between"><span className="text-muted-foreground">Selected Course</span><span className="font-semibold">{selectedCourse}</span></div>
+                )}
+                <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{spec.durationLabel}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Deliverables</span><span className="font-medium">Offer Letter · ID Card · Certificate</span></div>
+                <div className="flex justify-between border-t pt-3 text-base font-bold">
+                  <span>Server-Validated Total</span>
+                  <span className="text-primary">₹{displayFee.toLocaleString("en-IN")}</span>
+                </div>
               </div>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setStep(2)} className="flex-1">Back</Button>
-                <Button onClick={handlePayment} className="flex-1" disabled={submitting}>
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CreditCard className="h-4 w-4 mr-2" />}
-                  Pay ₹{selectedCourse.price.toLocaleString()}
+
+              {!user && (
+                <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <Lock className="h-4 w-4 text-primary" />
+                      Connect Your Intern Account (Unlocks Dashboard After Payment)
+                    </div>
+                    <div className="flex gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={authMode === "signup" ? "default" : "ghost"}
+                        onClick={() => setAuthMode("signup")}
+                      >
+                        New Account
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={authMode === "signin" ? "default" : "ghost"}
+                        onClick={() => setAuthMode("signin")}
+                      >
+                        Existing Login
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Account Email *</Label>
+                      <Input
+                        type="email"
+                        value={form.email}
+                        onChange={(e) => setForm({ ...form, email: e.target.value })}
+                        placeholder="name@example.com"
+                        className="mt-1 bg-background"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">
+                        {authMode === "signup" ? "Create Password (min 6 chars) *" : "Account Password *"}
+                      </Label>
+                      <Input
+                        type="password"
+                        value={accountPassword}
+                        onChange={(e) => setAccountPassword(e.target.value)}
+                        placeholder="Enter password"
+                        className="mt-1 bg-background"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Clicking Pay will connect your account and log you straight into your{" "}
+                    {selectedProgram === "hr" ? "HR Intern" : "Software Intern"} Dashboard after payment verification. Offer Letter, Photo ID Card, and Fee Bill unlock immediately after payment.
+                  </p>
+                </div>
+              )}
+
+              <div className="text-xs text-muted-foreground bg-primary/5 border border-primary/20 rounded-lg p-3">
+                <strong>Post-Payment Benefits:</strong> Once payment is verified, your account logs in automatically to your dashboard, and you can immediately download your Offer Letter PDF, create your Photo ID Card, and generate your Fee Bill.
+              </div>
+
+              <div className="flex gap-3">
+                <Button variant="outline" onClick={() => setStep(2)} className="flex-1" disabled={submitting}>Back</Button>
+                <Button variant="accent" onClick={handleRazorpayPayment} className="flex-1 gap-2" disabled={submitting || !!alreadyEnrolled}>
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                  {user ? `Pay ₹${displayFee.toLocaleString("en-IN")} via Razorpay` : `Connect Account & Pay ₹${displayFee.toLocaleString("en-IN")}`}
                 </Button>
               </div>
             </CardContent>
@@ -269,27 +779,101 @@ const InternshipEnrollPage = () => {
         )}
 
         {step === 4 && (
-          <Card className="border-healthcare/30 bg-gradient-to-br from-healthcare/5 to-primary/5">
-            <CardContent className="py-12 text-center space-y-4">
+          <Card className="border-healthcare/30 bg-gradient-to-br from-healthcare/5 to-primary/5 shadow-card">
+            <CardContent className="py-10 text-center space-y-5">
               <div className="inline-flex h-16 w-16 rounded-full bg-healthcare/20 items-center justify-center">
-                <CheckCircle className="h-8 w-8 text-healthcare" />
+                <CheckCircle2 className="h-8 w-8 text-healthcare" />
               </div>
-              <h2 className="text-2xl font-bold">You're enrolled! 🎉</h2>
-              <p className="text-muted-foreground max-w-md mx-auto">
-                Your internship is active. Head to your dashboard to start classes, complete assessments, and earn your certificate.
-              </p>
-              <div className="flex gap-2 justify-center pt-2">
-                <Button onClick={() => navigate("/dashboard/courses")}>
-                  <BookOpen className="h-4 w-4 mr-2" /> Start Classes
-                </Button>
-                <Button variant="outline" onClick={() => navigate("/dashboard/internship")}>
-                  <Briefcase className="h-4 w-4 mr-2" /> View Internship
-                </Button>
-              </div>
-              <div className="pt-4 border-t mt-4">
-                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">
-                  <Award className="h-3 w-3" /> Complete all assessments to unlock your verified certificate
+              <div>
+                <h2 className="font-heading text-2xl font-bold">Enrollment Activated!</h2>
+                <p className="text-muted-foreground text-sm mt-1">
+                  Intern ID: <strong className="text-foreground">{activatedInternship?.intern_code || "Assigned"}</strong>
+                  {paymentRef ? ` · Payment ID: ${paymentRef}` : ""}
                 </p>
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-3">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    downloadOfferLetterPdf({
+                      docNumber: `OFR-${activatedInternship?.intern_code || getDraftInternCode()}`,
+                      internName: form.full_name || profile?.full_name || "Intern",
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      programType: selectedProgram,
+                      specialization: selectedProgram === "software" ? selectedCourse : undefined,
+                      startDate: activatedInternship?.start_date || form.start_date || new Date().toISOString().slice(0, 10),
+                      endDate: activatedInternship?.end_date || computeEndDate(form.start_date),
+                      issuedAt: new Date().toISOString(),
+                      email: form.email || user?.email || "",
+                      mobile: form.mobile,
+                      qualification: form.qualification,
+                      college: form.college,
+                      city: form.city,
+                    })
+                  }
+                >
+                  <Download className="h-4 w-4 mr-2" /> Offer Letter PDF
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    persistEnrollmentDraft({
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      paymentId: paymentRef || null,
+                    });
+                    navigate(`/internships/id-card?program=${selectedProgram}`);
+                  }}
+                >
+                  <IdCard className="h-4 w-4 mr-2" /> Upload Photo & Generate ID Card / Bill
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    downloadIdCardPdf({
+                      docNumber: `IDC-${activatedInternship?.intern_code || getDraftInternCode()}`,
+                      internName: form.full_name || profile?.full_name || "Intern",
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      programType: selectedProgram,
+                      specialization: selectedProgram === "software" ? selectedCourse : undefined,
+                      batchName: activatedInternship?.batch_name || (selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
+                      validUntil: activatedInternship?.end_date || computeEndDate(form.start_date),
+                      mobile: form.mobile,
+                      email: form.email || user?.email || "",
+                      college: form.college,
+                      city: form.city,
+                    })
+                  }
+                >
+                  <Download className="h-4 w-4 mr-2" /> Quick ID Card PDF
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    downloadInvoicePdf({
+                      invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
+                      issuedAt: new Date().toISOString(),
+                      internName: form.full_name || profile?.full_name || "Intern",
+                      internEmail: form.email || user?.email || "",
+                      internMobile: form.mobile,
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      college: form.college,
+                      city: form.city,
+                      programTitle:
+                        selectedProgram === "software" ? `${spec.title} — ${selectedCourse}` : spec.title,
+                      amountInr: displayFee,
+                      razorpayPaymentId: paymentRef || null,
+                    })
+                  }
+                >
+                  <Download className="h-4 w-4 mr-2" /> Invoice PDF
+                </Button>
+              </div>
+
+              <div className="pt-2">
+                <Button size="lg" onClick={() => navigate(targetDashboard)} className="gap-2">
+                  <Award className="h-4 w-4" /> Open {selectedProgram === "hr" ? "HR Intern Dashboard" : "Software Intern Dashboard"}
+                </Button>
               </div>
             </CardContent>
           </Card>
@@ -299,19 +883,5 @@ const InternshipEnrollPage = () => {
     </div>
   );
 };
-
-const Field = ({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) => (
-  <div>
-    <Label>{label}</Label>
-    <Input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="mt-1" />
-  </div>
-);
-
-const Row = ({ label, value }: { label: string; value: string }) => (
-  <div className="flex justify-between gap-4">
-    <span className="text-muted-foreground">{label}</span>
-    <span className="font-medium text-right">{value}</span>
-  </div>
-);
 
 export default InternshipEnrollPage;

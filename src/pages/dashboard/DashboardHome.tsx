@@ -1,64 +1,77 @@
-import { useEffect, useState } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
-import { Loader2 } from 'lucide-react';
+import { useEffect, useState } from "react";
+import { Navigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
+import { fetchUserInternships } from "@/lib/internshipDb";
+import { Loader2 } from "lucide-react";
 
-// Imports mapped exactly to your folder structure layout
-import StudentDashboard from './StudentDashboard'; 
-import EmployerDashboard from '../employer/EmployerDashboard';
-import AdminDashboard from '../admin/AdminDashboard';
-import FreelancerDashboard from '../freelancer/FreelancerDashboard'; // Added freelancer component
+import StudentDashboard from "./StudentDashboard";
+import EmployerDashboard from "../employer/EmployerDashboard";
+import AdminDashboard from "../admin/AdminDashboard";
+import FreelancerDashboard from "../freelancer/FreelancerDashboard";
 
 const DashboardHome = () => {
-  const { user } = useAuth();
-  const [userRole, setUserRole] = useState<string | null>(null);
+  const { user, userRole, isAdmin } = useAuth();
+  const [resolvedRoute, setResolvedRoute] = useState<string | null>(null);
+  const [userType, setUserType] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchUserRoleMatrix = async () => {
+    const resolveWorkspace = async () => {
       if (!user) return;
       try {
-        const { data, error } = await (supabase
-          .from('profiles')
-          .select('user_type')
-          .eq('user_id', user.id)
-          .maybeSingle() as any);
-
-        if (error) throw error;
-
-        if (data?.user_type) {
-          setUserRole(data.user_type);
-        } else {
-          setUserRole('student');
+        if (isAdmin) {
+          setUserType("admin");
+          return;
         }
+
+        // Route enrolled HR or Software interns directly to their isolated portal
+        const internships = await fetchUserInternships(user.id);
+        const activeHr = internships.find((i) => i.program_type === "hr" && (i.status === "active" || i.status === "completed"));
+        const activeSw = internships.find((i) => i.program_type === "software" && (i.status === "active" || i.status === "completed"));
+
+        if (userRole === "hr_intern" || (activeHr && !activeSw)) {
+          setResolvedRoute("/dashboard/hr");
+          return;
+        }
+        if (userRole === "software_intern" || activeSw) {
+          setResolvedRoute("/dashboard/software");
+          return;
+        }
+
+        const { data } = await (supabase.from("profiles").select("user_type").eq("user_id", user.id).maybeSingle() as any);
+        setUserType(data?.user_type || "student");
       } catch (err) {
         console.error("Failed to parse user workspace role context:", err);
-        setUserRole('student');
+        setUserType("student");
       } finally {
         setLoading(false);
       }
     };
 
-    fetchUserRoleMatrix();
-  }, [user]);
+    void resolveWorkspace();
+  }, [user, userRole, isAdmin]);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen w-full">
+      <div className="flex items-center justify-center h-64 w-full">
         <Loader2 className="h-10 w-10 animate-spin text-primary" />
       </div>
     );
   }
 
-  // Choose the exact screen dashboard interface layout safely
-  switch (userRole) {
-    case 'admin':
+  if (resolvedRoute) {
+    return <Navigate to={resolvedRoute} replace />;
+  }
+
+  switch (userType) {
+    case "admin":
       return <AdminDashboard />;
-    case 'employer':
+    case "employer":
       return <EmployerDashboard />;
-    case 'freelancer':
-      return <FreelancerDashboard />; // Serves up the newly structured workspace UI
-    case 'student':
+    case "freelancer":
+      return <FreelancerDashboard />;
+    case "student":
     default:
       return <StudentDashboard />;
   }

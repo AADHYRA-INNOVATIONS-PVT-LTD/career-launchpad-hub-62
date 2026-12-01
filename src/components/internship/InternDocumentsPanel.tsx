@@ -1,0 +1,210 @@
+import { Link } from "react-router-dom";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Award, CreditCard, Download, FileText, IdCard, ShieldCheck } from "lucide-react";
+import type { InternDocument, InternshipRecord, InvoiceRecord, ProgramType } from "@/types/internship";
+import {
+  downloadCertificatePdf,
+  downloadIdCardPdf,
+  downloadInvoicePdf,
+  downloadOfferLetterPdf,
+} from "@/lib/pdfGenerators";
+
+interface CertificateLite {
+  id: string;
+  certificate_id: string;
+  certificate_type: string;
+  issue_date: string;
+  verified: boolean | null;
+}
+
+interface InternDocumentsPanelProps {
+  internName: string;
+  internEmail: string;
+  internMobile?: string | null;
+  internship: InternshipRecord;
+  programType: ProgramType;
+  documents: InternDocument[];
+  invoices: InvoiceRecord[];
+  certificates: CertificateLite[];
+}
+
+export const InternDocumentsPanel = ({
+  internName,
+  internEmail,
+  internMobile,
+  internship,
+  programType,
+  documents,
+  invoices,
+  certificates,
+}: InternDocumentsPanelProps) => {
+  const offerDoc = documents.find((d) => d.doc_type === "offer_letter");
+  const idCardDoc = documents.find((d) => d.doc_type === "id_card");
+  const latestInvoice = invoices.find((inv) => inv.program_type === programType) || invoices[0];
+  const cert = certificates.find((c) => c.certificate_type === "internship") || certificates[0];
+
+  const internCode = internship.intern_code || (programType === "hr" ? "ADH-HR-2026" : "ADH-SW-2026");
+  const programTitle = programType === "hr" ? "HR Internship Program (30 Days)" : "Software Internship Program (6 Months)";
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {/* Offer Letter */}
+      <Card className="shadow-card">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <FileText className="h-5 w-5 text-primary" /> Offer Letter
+            </CardTitle>
+            <Badge className="bg-healthcare/15 text-healthcare border-healthcare/20">Issued</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between gap-4">
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p className="font-medium text-foreground">{offerDoc?.doc_number || `OFR-${internCode}`}</p>
+            <p>Official {programType === "hr" ? "HR" : "Software"} internship engagement letter</p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              downloadOfferLetterPdf({
+                docNumber: offerDoc?.doc_number || `OFR-${internCode}`,
+                internName,
+                internCode,
+                programType,
+                startDate: internship.start_date || new Date().toISOString().slice(0, 10),
+                endDate: internship.end_date || new Date().toISOString().slice(0, 10),
+                issuedAt: offerDoc?.issued_at || internship.created_at,
+              })
+            }
+          >
+            <Download className="h-4 w-4 mr-1.5" /> Download PDF
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* ID Card */}
+      <Card className="shadow-card">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <IdCard className="h-5 w-5 text-accent" /> Official Intern ID Card
+            </CardTitle>
+            <Badge className="bg-primary/10 text-primary border-primary/20">{internCode}</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between gap-4">
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p className="font-medium text-foreground">{idCardDoc?.doc_number || `IDC-${internCode}`}</p>
+            <p>Cohort: {internship.batch_name || (programType === "hr" ? "HR-Cohort-2026" : "Batch-2026-A")}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" asChild>
+              <Link to={`/dashboard/id-card?program=${programType}`}>Upload Photo</Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                downloadIdCardPdf({
+                  docNumber: idCardDoc?.doc_number || `IDC-${internCode}`,
+                  internName,
+                  internCode,
+                  programType,
+                  batchName: internship.batch_name || (programType === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
+                  validUntil: internship.end_date || "2026",
+                  mobile: internMobile,
+                })
+              }
+            >
+              <Download className="h-4 w-4 mr-1.5" /> ID Card PDF
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Invoice */}
+      <Card className="shadow-card">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <CreditCard className="h-5 w-5 text-primary" /> Fee Invoice
+            </CardTitle>
+            <Badge variant="secondary">{latestInvoice ? "Paid" : "Receipt"}</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between gap-4">
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p className="font-medium text-foreground">{latestInvoice?.invoice_number || `INV-${internCode}`}</p>
+            <p>
+              Amount: ₹{(latestInvoice?.total_inr ?? (programType === "hr" ? 299 : 4999)).toLocaleString("en-IN")}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              downloadInvoicePdf({
+                invoiceNumber: latestInvoice?.invoice_number || `INV-${internCode}`,
+                issuedAt: latestInvoice?.issued_at || internship.created_at,
+                internName,
+                internEmail,
+                internMobile: internMobile || undefined,
+                internCode,
+                programTitle,
+                amountInr: latestInvoice?.total_inr ?? (programType === "hr" ? 299 : 4999),
+                razorpayPaymentId: latestInvoice?.billing_details?.razorpay_payment_id || null,
+              })
+            }
+          >
+            <Download className="h-4 w-4 mr-1.5" /> Invoice PDF
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Completion Certificate */}
+      <Card className="shadow-card">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Award className="h-5 w-5 text-healthcare" /> Completion Certificate
+            </CardTitle>
+            {cert?.verified ? (
+              <Badge className="bg-healthcare text-white gap-1">
+                <ShieldCheck className="h-3 w-3" /> Verified
+              </Badge>
+            ) : (
+              <Badge variant="outline">
+                {internship.status === "completed" ? "Issued / Pending Verify" : "Unlocks on Completion"}
+              </Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between gap-4">
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p className="font-medium text-foreground">{cert?.certificate_id || "Pending Admin Issuance"}</p>
+            <p>QR & ID verifiable on aadhyrainnovations.in/verify</p>
+          </div>
+          <Button
+            variant={cert ? "default" : "outline"}
+            size="sm"
+            disabled={!cert && internship.status !== "completed"}
+            onClick={() =>
+              downloadCertificatePdf({
+                certificateId: cert?.certificate_id || `ADH-CERT-${internCode}`,
+                holderName: internName,
+                programTitle,
+                issueDate: cert?.issue_date || new Date().toISOString().slice(0, 10),
+                certificateType: cert?.certificate_type || "internship",
+              })
+            }
+          >
+            <Download className="h-4 w-4 mr-1.5" /> Certificate PDF
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
