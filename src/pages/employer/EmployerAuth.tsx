@@ -86,12 +86,6 @@ const EmployerAuth = () => {
       if (error) throw error;
 
       if (data.user) {
-        // Add employer role
-        await supabase.from('user_roles').insert({
-          user_id: data.user.id,
-          role: 'employer',
-        });
-
         toast({
           title: 'Account created!',
           description: 'Please complete your company registration.',

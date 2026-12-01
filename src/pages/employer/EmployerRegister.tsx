@@ -108,11 +108,6 @@ const EmployerRegister = () => {
       });
       if (error) throw error;
 
-      await supabase.from('user_roles').upsert(
-        { user_id: user.id, role: 'employer' },
-        { onConflict: 'user_id,role' },
-      );
-
       toast({
         title: 'Welcome aboard! 🎉',
         description: 'Your company profile is under review. Verification typically completes within 24-48 hours.',
