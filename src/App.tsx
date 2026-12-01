@@ -15,6 +15,13 @@ import CareersPage from "./pages/CareersPage";
 import ApplyPage from "./pages/ApplyPage";
 import AuthPage from "./pages/AuthPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
+import LoginPage from "./pages/auth/LoginPage";
+import SignupPage from "./pages/auth/SignupPage";
+import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
+import AuthCallback from "./pages/auth/AuthCallback";
+import LegacyAuthEntry from "./pages/auth/LegacyAuthEntry";
+import ProtectedRoute from "./components/auth/ProtectedRoute";
+import PublicOnlyRoute from "./components/auth/PublicOnlyRoute";
 import NotFound from "./pages/NotFound";
 import HRInternshipLanding from "./pages/HRInternshipLanding";
 import InternshipPage from "./pages/InternshipPage";
@@ -149,9 +156,14 @@ const App = () => (
             <Route path="/placement/ai-lab" element={<AILabPage />} />
             <Route path="/apply" element={<ApplyPage />} />
             <Route path="/verify" element={<CertificateVerifyPage />} />
+            <Route path="/verify" element={<CertificateVerifyPage />} />
             <Route path="/verify-certificate" element={<CertificateVerifyPage />} />
-            <Route path="/auth" element={<AuthPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth" element={<LegacyAuthEntry />} />
+            <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
+            <Route path="/signup" element={<PublicOnlyRoute><SignupPage /></PublicOnlyRoute>} />
+            <Route path="/verify-email" element={<PublicOnlyRoute><VerifyEmailPage /></PublicOnlyRoute>} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route path="/forgot-password" element={<PublicOnlyRoute><ForgotPasswordPage /></PublicOnlyRoute>} />
             <Route path="/admin/login" element={<AdminAuth />} />
             <Route path="/update-password" element={<UpdatePassword />} />
 
@@ -188,17 +200,17 @@ const App = () => (
             </Route>
 
             {/* Isolated HR Intern Dashboard */}
-            <Route path="/dashboard/hr" element={<DashboardLayout role="hr_intern" />}>
+            <Route path="/dashboard/hr" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout role="hr_intern" /></ProtectedRoute>}>
               <Route index element={<HRInternDashboard />} />
             </Route>
 
             {/* Isolated Software Intern Dashboard (zero HR recruitment tasks) */}
-            <Route path="/dashboard/software" element={<DashboardLayout role="software_intern" />}>
+            <Route path="/dashboard/software" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout role="software_intern" /></ProtectedRoute>}>
               <Route index element={<SoftwareInternDashboard />} />
             </Route>
 
-            {/* Employee / Student Dashboard Routes */}
-            <Route path="/dashboard" element={<DashboardLayout />}>
+            {/* Student / Employee Dashboard Routes */}
+            <Route path="/dashboard" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout /></ProtectedRoute>}>
               <Route index element={<DashboardHome />} />
               <Route path="courses" element={<DashboardCourses />} />
               <Route path="courses/:courseId/learn" element={<CourseLearning />} />
@@ -207,6 +219,8 @@ const App = () => (
               <Route path="payments" element={<DashboardPayments />} />
               <Route path="certificates" element={<DashboardCertificates />} />
               <Route path="internship" element={<DashboardInternship />} />
+              <Route path="internship" element={<DashboardInternship />} />
+              <Route path="applications" element={<DashboardInternship />} />
               <Route path="hr-tasks" element={<HRInternDashboard defaultTab="tasks" />} />
               <Route path="id-card" element={<IdCardCreatorPage embedded />} />
               <Route path="resume" element={<DashboardResume />} />
@@ -231,19 +245,18 @@ const App = () => (
             <Route path="/patient-dashboard" element={<DashboardLayout role="patient" />}>
               <Route index element={<PatientDashboardHome />} />
               <Route path="appointments" element={<PatientAppointments />} />
-              <Route path="records" element={<ComingSoon />} />
-              <Route path="prescriptions" element={<ComingSoon />} />
+              <Route path="records" element={<ComingSoon title="Medical Records" />} />
+              <Route path="prescriptions" element={<ComingSoon title="Prescriptions" />} />
             </Route>
-
             {/* Doctor Dashboard Routes */}
             <Route path="/doctor-dashboard" element={<DashboardLayout role="doctor" />}>
               <Route index element={<DoctorDashboardHome />} />
               <Route path="consult/:id" element={<DoctorConsultation />} />
-              <Route path="appointments" element={<ComingSoon />} />
+              <Route path="appointments" element={<ComingSoon title="Appointments" />} />
             </Route>
 
             {/* Centralized Admin Dashboard Routes */}
-            <Route path="/admin" element={<DashboardLayout isAdmin />}>
+            <Route path="/admin" element={<ProtectedRoute roles={['admin']}><DashboardLayout isAdmin /></ProtectedRoute>}>
               <Route index element={<AdminDashboard />} />
               <Route path="analytics" element={<AdminAnalytics />} />
               <Route path="hr" element={<AdminInternshipsPage programType="hr" />} />

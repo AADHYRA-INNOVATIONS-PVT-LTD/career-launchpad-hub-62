@@ -158,8 +158,10 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
         return "Medical Portal";
       case "employer":
         return "Employer Portal";
+      case "student":
+        return "Student Dashboard";
       default:
-        return "Employee Dashboard";
+        return "Student Dashboard";
     }
   };
 
@@ -178,8 +180,10 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
         return "Doctor / Nurse";
       case "employer":
         return "Employer";
+      case "student":
+        return "Student";
       default:
-        return "Employee";
+        return "Student";
     }
   };
 

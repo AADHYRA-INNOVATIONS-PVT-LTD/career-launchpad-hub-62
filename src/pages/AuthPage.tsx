@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
-import { 
-  GraduationCap, 
-  Users, 
-  Briefcase, 
-  Lock, 
-  Mail, 
+import {
+  GraduationCap,
+  Users,
+  Briefcase,
+  Lock,
+  Mail,
   ArrowLeft,
   AlertCircle,
   Phone,
@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useAuth } from "@/contexts/AuthContext";
+import { sanitizeReturnTo } from "@/lib/returnTo";
 
 // Portal config defined outside the component to avoid re-creation on every render
 // and to prevent TDZ issues with minifiers in production builds.
@@ -74,7 +75,7 @@ const PORTAL_CONFIG: Record<string, { title: string; subtitle: string; desc: str
 const AuthPage = () => {
   const [searchParams] = useSearchParams();
   const role = searchParams.get("role") || "student";
-  const redirectUrl = searchParams.get("redirect");
+  const redirectUrl = sanitizeReturnTo(searchParams.get("redirect") || "", "");
   const navigate = useNavigate();
   const { signIn, signUp, user } = useAuth();
 
@@ -134,7 +135,7 @@ const AuthPage = () => {
         }
 
         const { error } = await signUp(email, password, name, mobile, role);
-        
+
         if (error) {
           setError(error.message);
           setIsLoading(false);
@@ -189,7 +190,7 @@ const AuthPage = () => {
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
-      
+
       <div className="flex items-center gap-3 mb-6">
         <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-sm">
           <IconComponent className="h-5 w-5" />
@@ -221,14 +222,14 @@ const AuthPage = () => {
         )}
 
         <div className="grid grid-cols-2 bg-muted p-1 rounded-lg mb-6 text-sm font-medium">
-          <button 
+          <button
             type="button"
             onClick={() => { setIsSignUp(false); setError(null); }}
             className={`py-2 rounded-md transition-all ${!isSignUp ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
           >
             Login
           </button>
-          <button 
+          <button
             type="button"
             onClick={() => { setIsSignUp(true); setError(null); }}
             className={`py-2 rounded-md transition-all ${isSignUp ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
@@ -243,14 +244,14 @@ const AuthPage = () => {
               <Label htmlFor="name">Full Name</Label>
               <div className="relative">
                 <Users className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input 
-                  id="name" 
-                  type="text" 
-                  placeholder="John Doe" 
-                  className="pl-9" 
+                <Input
+                  id="name"
+                  type="text"
+                  placeholder="John Doe"
+                  className="pl-9"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  required 
+                  required
                 />
               </div>
             </div>
@@ -260,14 +261,14 @@ const AuthPage = () => {
             <Label htmlFor="email">Email Address</Label>
             <div className="relative">
               <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input 
-                id="email" 
-                type="email" 
+              <Input
+                id="email"
+                type="email"
                 placeholder={`${role}@example.com`}
-                className="pl-9" 
+                className="pl-9"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                required 
+                required
               />
             </div>
           </div>
@@ -277,11 +278,11 @@ const AuthPage = () => {
               <Label htmlFor="mobile">Mobile (Optional)</Label>
               <div className="relative">
                 <Phone className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input 
-                  id="mobile" 
-                  type="tel" 
-                  placeholder="+91 9876543210" 
-                  className="pl-9" 
+                <Input
+                  id="mobile"
+                  type="tel"
+                  placeholder="+91 9876543210"
+                  className="pl-9"
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
                 />
@@ -300,14 +301,14 @@ const AuthPage = () => {
             </div>
             <div className="relative">
               <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input 
-                id="password" 
-                type="password" 
-                placeholder="••••••••" 
-                className="pl-9" 
+              <Input
+                id="password"
+                type="password"
+                placeholder="••••••••"
+                className="pl-9"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                required 
+                required
               />
             </div>
           </div>
@@ -317,14 +318,14 @@ const AuthPage = () => {
               <Label htmlFor="confirmPassword">Confirm Password</Label>
               <div className="relative">
                 <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input 
-                  id="confirmPassword" 
-                  type="password" 
-                  placeholder="••••••••" 
-                  className="pl-9" 
+                <Input
+                  id="confirmPassword"
+                  type="password"
+                  placeholder="••••••••"
+                  className="pl-9"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  required 
+                  required
                 />
               </div>
             </div>

@@ -50,6 +50,8 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
         return "Freelancer Dashboard";
       case "employer":
         return "Employer Workspace";
+      case "student":
+        return "Student Dashboard";
       default:
         return "Employee Dashboard";
     }

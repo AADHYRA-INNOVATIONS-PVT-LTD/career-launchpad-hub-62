@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS public.internship_programs (
   code TEXT NOT NULL UNIQUE CHECK (code IN ('hr', 'software')),
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
+  title TEXT,
+  vertical TEXT,
   tagline TEXT,
   description TEXT,
   duration_label TEXT NOT NULL,
@@ -40,6 +42,23 @@ CREATE TABLE IF NOT EXISTS public.internship_programs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Ensure compatibility when 20260604000000_phase1_internship_portal_schema.sql created internship_programs first
+ALTER TABLE public.internship_programs
+  ADD COLUMN IF NOT EXISTS code TEXT UNIQUE CHECK (code IN ('hr', 'software')),
+  ADD COLUMN IF NOT EXISTS name TEXT,
+  ADD COLUMN IF NOT EXISTS title TEXT,
+  ADD COLUMN IF NOT EXISTS vertical TEXT,
+  ADD COLUMN IF NOT EXISTS tagline TEXT,
+  ADD COLUMN IF NOT EXISTS duration_label TEXT,
+  ADD COLUMN IF NOT EXISTS duration_days INTEGER,
+  ADD COLUMN IF NOT EXISTS stipend_note TEXT,
+  ADD COLUMN IF NOT EXISTS fte_note TEXT,
+  ADD COLUMN IF NOT EXISTS deliverables JSONB DEFAULT '["Offer Letter","ID Card","Completion Certificate"]'::jsonb,
+  ADD COLUMN IF NOT EXISTS curriculum JSONB DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS course_id UUID REFERENCES public.courses(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.internship_plans (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -678,9 +697,9 @@ BEGIN
   ON CONFLICT (slug) DO UPDATE SET price = 4999, duration = '6 Months', is_active = true
   RETURNING id INTO v_sw_course_id;
 
-  INSERT INTO public.internship_programs (code, slug, name, tagline, description, duration_label, duration_days, stipend_note, fte_note, curriculum, course_id)
+  INSERT INTO public.internship_programs (code, slug, name, title, vertical, tagline, description, duration_label, duration_days, stipend_note, fte_note, curriculum, course_id)
   VALUES (
-    'hr', 'hr-internship', 'HR Internship Program',
+    'hr', 'hr-internship', 'HR Internship Program', 'HR Internship Program', 'NON_IT',
     '30-Day Practical HR & Talent Acquisition Program',
     'Hands-on HR training covering recruitment fundamentals, candidate screening, talent acquisition, and structured execution milestones.',
     '30 Days', 30,
@@ -689,12 +708,18 @@ BEGIN
     '["HR Training & Orientation","Recruitment Fundamentals","Candidate Screening & Validation","Talent Acquisition & Pipeline Tracking","Practical HR Exposure & Capstone"]'::jsonb,
     v_hr_course_id
   )
-  ON CONFLICT (code) DO UPDATE SET course_id = v_hr_course_id, duration_days = 30
+  ON CONFLICT (slug) DO UPDATE SET
+    code = EXCLUDED.code,
+    name = EXCLUDED.name,
+    title = EXCLUDED.title,
+    vertical = EXCLUDED.vertical,
+    course_id = v_hr_course_id,
+    duration_days = 30
   RETURNING id INTO v_hr_prog_id;
 
-  INSERT INTO public.internship_programs (code, slug, name, tagline, description, duration_label, duration_days, stipend_note, fte_note, curriculum, course_id)
+  INSERT INTO public.internship_programs (code, slug, name, title, vertical, tagline, description, duration_label, duration_days, stipend_note, fte_note, curriculum, course_id)
   VALUES (
-    'software', 'software-internship', 'Software Internship Program',
+    'software', 'software-internship', 'Software Internship Program', 'Software Internship Program', 'IT',
     '6-Month Live Online Trainer-Led Engineering Internship',
     'Comprehensive 6-month software engineering program with live online training, trainer-led sessions, learning materials, assignments, and real-world projects.',
     '6 Months', 180,
@@ -703,7 +728,13 @@ BEGIN
     '["Live Online Training & Architecture","Trainer-Led Full-Stack Sessions","Curated Learning Materials & Labs","Weekly Practical Assignments","Project-Based Learning & Code Review"]'::jsonb,
     v_sw_course_id
   )
-  ON CONFLICT (code) DO UPDATE SET course_id = v_sw_course_id, duration_days = 180
+  ON CONFLICT (slug) DO UPDATE SET
+    code = EXCLUDED.code,
+    name = EXCLUDED.name,
+    title = EXCLUDED.title,
+    vertical = EXCLUDED.vertical,
+    course_id = v_sw_course_id,
+    duration_days = 180
   RETURNING id INTO v_sw_prog_id;
 
   INSERT INTO public.internship_plans (program_id, plan_code, name, fee_inr, duration_days, features)
