@@ -1,6 +1,6 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/AuthContext';
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { cn } from "@/lib/utils";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   BookOpen,
   GraduationCap,
@@ -19,25 +19,48 @@ import {
   Users,
   Layers,
   Building2,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
+  UserCheck,
+  Calendar,
+  Mail,
+  FileSpreadsheet,
+  ShieldCheck,
+  IdCard,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 const adminMenuItems = [
-  { icon: Home, label: 'Dashboard', href: '/admin' },
-  { icon: ClipboardCheck, label: 'Analytics', href: '/admin/analytics' },
-  { icon: Users, label: 'Students', href: '/admin/students' },
-  { icon: Layers, label: 'Courses', href: '/admin/courses' },
-  { icon: Code, label: 'Projects', href: '/admin/projects' },
-  { icon: ClipboardCheck, label: 'Interviews', href: '/admin/interviews' },
-  { icon: Briefcase, label: 'Employers', href: '/admin/employers' },
-  { icon: Award, label: 'Certificates', href: '/admin/certificates' },
-  { icon: CreditCard, label: 'Payments', href: '/admin/payments' },
-  { icon: Settings, label: 'Settings', href: '/admin/settings' },
+  { icon: Home, label: "Overview", href: "/admin" },
+  { icon: BarChart3, label: "Analytics", href: "/admin/analytics" },
+  { icon: UserCheck, label: "HR Interns", href: "/admin/hr" },
+  { icon: Code, label: "Software Interns", href: "/admin/software" },
+  { icon: ClipboardCheck, label: "HR Recruitment & Tasks", href: "/admin/recruitment" },
+  { icon: Users, label: "Interviewers & Clients", href: "/admin/partners" },
+  { icon: Calendar, label: "Trainers & Sessions", href: "/admin/training" },
+  { icon: Layers, label: "Projects & Verification", href: "/admin/projects" },
+  { icon: CreditCard, label: "Payments & Invoices", href: "/admin/payments" },
+  { icon: Award, label: "Docs & Certificates", href: "/admin/certificates" },
+  { icon: Mail, label: "Email Logs", href: "/admin/emails" },
+  { icon: FileSpreadsheet, label: "Google Sheets Sync", href: "/admin/sheets" },
+  { icon: ShieldCheck, label: "Reports & Audit Logs", href: "/admin/reports" },
+  { icon: Users, label: "All Students", href: "/admin/students" },
+  { icon: BookOpen, label: "Courses", href: "/admin/courses" },
+  { icon: ClipboardCheck, label: "Interviews", href: "/admin/interviews" },
+  { icon: Briefcase, label: "Employers", href: "/admin/employers" },
+  { icon: Settings, label: "Settings", href: "/admin/settings" },
 ];
+
+export type PortalRole =
+  | "student"
+  | "hr_intern"
+  | "software_intern"
+  | "freelancer"
+  | "patient"
+  | "doctor"
+  | "employer";
 
 interface DashboardSidebarProps {
   isAdmin?: boolean;
-  role?: "student" | "freelancer" | "patient" | "doctor" | "employer"; // 1. Added patient to the TypeScript allowed roles
+  role?: PortalRole;
 }
 
 const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSidebarProps) => {
@@ -45,20 +68,43 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
   const location = useLocation();
   const { signOut, profile } = useAuth();
 
+  const hrInternLinks = [
+    { icon: Home, label: "HR Intern Hub", href: "/dashboard/hr" },
+    { icon: ClipboardCheck, label: "HR Live Tasks", href: "/dashboard/hr-tasks" },
+    { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },
+    { icon: CreditCard, label: "Payments & Invoices", href: "/dashboard/payments" },
+    { icon: Award, label: "Certificates", href: "/dashboard/certificates" },
+    { icon: User, label: "Profile", href: "/dashboard/profile" },
+  ];
+
+  // Strictly isolated Software Intern navigation — zero HR recruitment links
+  const softwareInternLinks = [
+    { icon: Home, label: "Software Intern Hub", href: "/dashboard/software" },
+    { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },
+    { icon: BookOpen, label: "My Courses", href: "/dashboard/courses" },
+    { icon: Code, label: "Live Projects", href: "/dashboard/projects" },
+    { icon: CreditCard, label: "Payments & Invoices", href: "/dashboard/payments" },
+    { icon: Award, label: "Certificates", href: "/dashboard/certificates" },
+    { icon: FileText, label: "Resume Builder", href: "/dashboard/resume" },
+    { icon: FolderOpen, label: "Portfolio", href: "/dashboard/portfolio" },
+    { icon: User, label: "Profile", href: "/dashboard/profile" },
+  ];
+
   const studentLinks = [
-    { icon: Home, label: 'Dashboard', href: '/dashboard' },
-    { icon: BookOpen, label: 'My Courses', href: '/dashboard/courses' },
-    { icon: ClipboardCheck, label: 'Interview / Exam', href: '/dashboard/interview' },
-    { icon: Building2, label: 'Placement Portal', href: '/dashboard/placement' },
-    { icon: CreditCard, label: 'Payments', href: '/dashboard/payments' },
-    { icon: Award, label: 'Certificates', href: '/dashboard/certificates' },
-    { icon: Briefcase, label: 'Internship', href: '/dashboard/internship' },
-    { icon: ClipboardCheck, label: 'HR Live Tasks', href: '/dashboard/hr-tasks' },
-    { icon: FileText, label: 'Resume Builder', href: '/dashboard/resume' },
-    { icon: FolderOpen, label: 'Portfolio', href: '/dashboard/portfolio' },
-    { icon: Code, label: 'Live Projects', href: '/dashboard/projects' },
-    { icon: BarChart3, label: 'Progress Report', href: '/dashboard/progress' },
-    { icon: User, label: 'Profile', href: '/dashboard/profile' },
+    { icon: Home, label: "Dashboard", href: "/dashboard" },
+    { icon: BookOpen, label: "My Courses", href: "/dashboard/courses" },
+    { icon: ClipboardCheck, label: "Interview / Exam", href: "/dashboard/interview" },
+    { icon: Building2, label: "Placement Portal", href: "/dashboard/placement" },
+    { icon: CreditCard, label: "Payments", href: "/dashboard/payments" },
+    { icon: Award, label: "Certificates", href: "/dashboard/certificates" },
+    { icon: Briefcase, label: "Internship", href: "/dashboard/internship" },
+    { icon: ClipboardCheck, label: "HR Live Tasks", href: "/dashboard/hr-tasks" },
+    { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },
+    { icon: FileText, label: "Resume Builder", href: "/dashboard/resume" },
+    { icon: FolderOpen, label: "Portfolio", href: "/dashboard/portfolio" },
+    { icon: Code, label: "Live Projects", href: "/dashboard/projects" },
+    { icon: BarChart3, label: "Progress Report", href: "/dashboard/progress" },
+    { icon: User, label: "Profile", href: "/dashboard/profile" },
   ];
 
   const freelancerLinks = [
@@ -67,67 +113,89 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
   ];
 
   const patientLinks = [
-    { icon: Home, label: 'Overview', href: '/patient-dashboard' },
-    { icon: ClipboardCheck, label: 'Appointments', href: '/patient-dashboard/appointments' },
-    { icon: FileText, label: 'Medical Records', href: '/patient-dashboard/records' },
-    { icon: CreditCard, label: 'Billing & Insurance', href: '/patient-dashboard/billing' },
-    { icon: User, label: 'My Health Profile', href: '/patient-dashboard/profile' },
+    { icon: Home, label: "Overview", href: "/patient-dashboard" },
+    { icon: ClipboardCheck, label: "Appointments", href: "/patient-dashboard/appointments" },
+    { icon: FileText, label: "Medical Records", href: "/patient-dashboard/records" },
+    { icon: CreditCard, label: "Billing & Insurance", href: "/patient-dashboard/billing" },
+    { icon: User, label: "My Health Profile", href: "/patient-dashboard/profile" },
   ];
 
   const doctorLinks = [
-    { icon: Home, label: 'Overview Hub', href: '/doctor-dashboard' },
-    { icon: ClipboardCheck, label: 'Patient Queue', href: '/doctor-dashboard/appointments' },
-    { icon: FileText, label: 'E-Prescriptions', href: '/doctor-dashboard/prescriptions' },
-    { icon: Users, label: 'Medical Records Vault', href: '/doctor-dashboard/records' },
-    { icon: User, label: 'Practitioner Profile', href: '/doctor-dashboard/profile' },
+    { icon: Home, label: "Overview Hub", href: "/doctor-dashboard" },
+    { icon: ClipboardCheck, label: "Patient Queue", href: "/doctor-dashboard/appointments" },
+    { icon: FileText, label: "E-Prescriptions", href: "/doctor-dashboard/prescriptions" },
+    { icon: Users, label: "Medical Records Vault", href: "/doctor-dashboard/records" },
+    { icon: User, label: "Practitioner Profile", href: "/doctor-dashboard/profile" },
   ];
 
   const activeLinks =
-    role === "freelancer" ? freelancerLinks :
-      role === "patient" ? patientLinks :
-        role === "doctor" ? doctorLinks :
-          studentLinks;
+    role === "hr_intern"
+      ? hrInternLinks
+      : role === "software_intern"
+      ? softwareInternLinks
+      : role === "freelancer"
+      ? freelancerLinks
+      : role === "patient"
+      ? patientLinks
+      : role === "doctor"
+      ? doctorLinks
+      : studentLinks;
 
   const menuItems = isAdmin ? adminMenuItems : activeLinks;
 
-  // 👇 UPDATED: Added patient conditions for UI labels
   const getPortalLabel = () => {
-    if (isAdmin) return 'Admin Panel';
-
+    if (isAdmin) return "Admin Panel";
     switch (role) {
-      case 'freelancer': return 'Freelancer Portal';
-      case 'patient': return 'Patient Portal';
-      case 'doctor': return 'Medical Portal';
-      case 'employer': return 'Employer Portal';
-      case 'student': return 'Student Dashboard';
-      default: return 'Student Dashboard';
+      case "hr_intern":
+        return "HR Intern Portal";
+      case "software_intern":
+        return "Software Intern Portal";
+      case "freelancer":
+        return "Freelancer Portal";
+      case "patient":
+        return "Patient Portal";
+      case "doctor":
+        return "Medical Portal";
+      case "employer":
+        return "Employer Portal";
+      case "student":
+        return "Student Dashboard";
+      default:
+        return "Student Dashboard";
     }
   };
 
   const getRoleBadgeLabel = () => {
-    if (isAdmin) return 'Administrator';
-
+    if (isAdmin) return "Administrator";
     switch (role) {
-      case 'freelancer': return 'Freelancer';
-      case 'patient': return 'Patient';
-      case 'doctor': return 'Doctor / Nurse';
-      case 'employer': return 'Employer';
-      case 'student': return 'Student';
-      default: return 'Student';
+      case "hr_intern":
+        return "HR Intern";
+      case "software_intern":
+        return "Software Intern";
+      case "freelancer":
+        return "Freelancer";
+      case "patient":
+        return "Patient";
+      case "doctor":
+        return "Doctor / Nurse";
+      case "employer":
+        return "Employer";
+      case "student":
+        return "Student";
+      default:
+        return "Student";
     }
   };
+
   const handleLogout = async () => {
     try {
       await signOut();
-
       if (isAdmin) {
-        navigate('/admin/login');
-      } else if (role === 'freelancer') {
-        navigate('/auth?role=freelancer');
-      } else if (role === 'patient') {
-        navigate('/auth?role=patient');
+        navigate("/admin/login");
+      } else if (role === "freelancer" || role === "patient") {
+        navigate(`/auth?role=${role}`);
       } else {
-        navigate('/auth?role=student');
+        navigate("/auth?role=student");
       }
     } catch (error) {
       console.error("Error signing out:", error);
@@ -136,40 +204,31 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
 
   return (
     <aside className="w-64 bg-card border-r border-border min-h-screen flex flex-col">
-      {/* Logo Container */}
       <div className="p-4 border-b border-border">
         <Link to="/" className="flex items-center gap-2">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg gradient-primary">
             <GraduationCap className="h-6 w-6 text-primary-foreground" />
           </div>
           <div>
-            <span className="text-lg font-heading font-bold text-foreground">Aadhyra Innovations</span>
-            <span className="block text-xs text-muted-foreground capitalize">
-              {getPortalLabel()}
-            </span>
+            <span className="text-base font-heading font-bold text-foreground">Aadhyra Innovations</span>
+            <span className="block text-xs text-muted-foreground">{getPortalLabel()}</span>
           </div>
         </Link>
       </div>
 
-      {/* Dynamic Profile Metadata Blocks */}
       <div className="p-4 border-b border-border">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
             <User className="h-5 w-5 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="font-medium text-foreground truncate">
-              {profile?.full_name || getRoleBadgeLabel()}
-            </p>
-            <p className="text-xs text-muted-foreground capitalize">
-              {getRoleBadgeLabel()}
-            </p>
+            <p className="font-medium text-foreground truncate">{profile?.full_name || getRoleBadgeLabel()}</p>
+            <p className="text-xs text-muted-foreground">{getRoleBadgeLabel()}</p>
           </div>
         </div>
       </div>
 
-      {/* Navigation Loop Links */}
-      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
         {menuItems.map((item) => {
           const isActive = location.pathname === item.href;
           const IconComponent = item.icon;
@@ -178,20 +237,17 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
               key={item.href}
               to={item.href}
               className={cn(
-                'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
-                isActive
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                isActive ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-muted",
               )}
             >
-              <IconComponent className="h-5 w-5" />
-              {item.label}
+              <IconComponent className="h-4 w-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      {/* Sign Out Action Button */}
       <div className="p-4 border-t border-border">
         <Button
           variant="ghost"

@@ -3,9 +3,29 @@ import Footer from "@/components/layout/Footer";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
-import { Clock, MapPin, Briefcase, IndianRupee, Users, ArrowRight, Filter, Star, TrendingUp, Building2, GraduationCap, Target, Award, CheckCircle2, DollarSign } from "lucide-react";
+import {
+  Clock,
+  MapPin,
+  Briefcase,
+  IndianRupee,
+  Users,
+  ArrowRight,
+  Filter,
+  Star,
+  TrendingUp,
+  Building2,
+  Award,
+  CheckCircle2,
+  Code2,
+  UserCheck,
+  ShieldAlert,
+  FileText,
+  CreditCard,
+} from "lucide-react";
 import { useState } from "react";
 import DemoVideoSection from "@/components/shared/DemoVideoSection";
+import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES } from "@/types/internship";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import thumbInternship from "@/assets/demo-thumb-internship.jpg";
 import thumbJava from "@/assets/demo-thumb-java.jpg";
@@ -35,33 +55,37 @@ const internshipDemoVideos = [
   { title: "Nursing Clinical Internship", description: "Hospital-based clinical training and patient care experience", duration: "5:00", category: "Healthcare", thumbnail: thumbNursing, gradient: "bg-gradient-to-br from-cyan-500 to-teal-700" },
 ];
 
-const categories = ["All", "IT", "HR", "Digital Marketing", "Graphic Design", "Nursing", "Data Science", "Content Writing"];
+const categories = ["All", "IT", "Salesforce", "Accounting", "HR", "Digital Marketing", "Graphic Design", "Nursing", "Data Science", "Content Writing"];
 const durations = ["All Durations", "1 Month", "2 Months", "3 Months", "6 Months"];
 
 const internships = [
-  { title: "Java Full Stack Developer Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "3 Months", stipend: "₹5,000 - ₹10,000/month", category: "IT", skills: ["Java", "Spring Boot", "React", "MySQL"], applicants: 245, isHot: true, type: "Part-time" },
-  { title: "Python & AI/ML Intern", company: "AADHYRA INNOVATIONS", location: "Bangalore", duration: "3 Months", stipend: "₹8,000 - ₹15,000/month", category: "IT", skills: ["Python", "TensorFlow", "Machine Learning"], applicants: 189, isHot: true, type: "Full-time" },
-  { title: "HR Recruiter Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "2 Months", stipend: "₹5,000/month", category: "HR", skills: ["LinkedIn Recruiting", "ATS", "Sourcing"], applicants: 320, isHot: false, type: "Part-time" },
-  { title: "Digital Marketing Intern", company: "AADHYRA INNOVATIONS", location: "Hybrid", duration: "3 Months", stipend: "₹6,000 - ₹10,000/month", category: "Digital Marketing", skills: ["SEO", "Google Ads", "Social Media"], applicants: 410, isHot: true, type: "Part-time" },
-  { title: "UI/UX Design Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "2 Months", stipend: "₹5,000 - ₹8,000/month", category: "Graphic Design", skills: ["Figma", "Adobe XD", "Prototyping"], applicants: 156, isHot: false, type: "Part-time" },
-  { title: "Nursing Clinical Intern", company: "AADHYRA HEALTH CONNECT", location: "Bangalore", duration: "6 Months", stipend: "₹8,000 - ₹12,000/month", category: "Nursing", skills: ["Patient Care", "ICU", "Emergency Care"], applicants: 98, isHot: false, type: "Full-time" },
-  { title: "Data Analytics Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "3 Months", stipend: "₹7,000 - ₹12,000/month", category: "Data Science", skills: ["SQL", "Python", "Tableau", "Power BI"], applicants: 275, isHot: true, type: "Part-time" },
-  { title: "Content Writing Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "1 Month", stipend: "₹3,000 - ₹5,000/month", category: "Content Writing", skills: ["Blog Writing", "SEO Content", "Copywriting"], applicants: 530, isHot: false, type: "Part-time" },
-  { title: "AWS Cloud Computing Intern", company: "AADHYRA INNOVATIONS", location: "Bangalore", duration: "3 Months", stipend: "₹10,000 - ₹15,000/month", category: "IT", skills: ["AWS", "Docker", "Kubernetes", "DevOps"], applicants: 142, isHot: true, type: "Full-time" },
-  { title: "Payroll & Compliance Intern", company: "AADHYRA INNOVATIONS", location: "Hybrid", duration: "2 Months", stipend: "₹4,000 - ₹6,000/month", category: "HR", skills: ["Tally", "Payroll", "Statutory Compliance"], applicants: 87, isHot: false, type: "Part-time" },
-  { title: "Social Media Marketing Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "2 Months", stipend: "₹5,000 - ₹8,000/month", category: "Digital Marketing", skills: ["Instagram", "Meta Ads", "Content Calendar"], applicants: 390, isHot: false, type: "Part-time" },
-  { title: "Adobe Photoshop & Illustrator Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "2 Months", stipend: "₹4,000 - ₹7,000/month", category: "Graphic Design", skills: ["Photoshop", "Illustrator", "Branding"], applicants: 210, isHot: false, type: "Part-time" },
+  { title: "Java Full Stack Developer Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "6 Months", stipend: "Performance-based up to ₹20,000", category: "IT", skills: ["Java", "Spring Boot", "React", "MySQL"], applicants: 245, isHot: true, type: "Live Online" },
+  { title: "Python & AI/ML Intern", company: "AADHYRA INNOVATIONS", location: "Bangalore / Online", duration: "6 Months", stipend: "Performance-based up to ₹20,000", category: "IT", skills: ["Python", "TensorFlow", "Machine Learning"], applicants: 189, isHot: true, type: "Live Online" },
+  { title: "MERN Full Stack Developer Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "6 Months", stipend: "Performance-based up to ₹20,000", category: "IT", skills: ["MongoDB", "Express.js", "React", "Node.js"], applicants: 214, isHot: true, type: "Live Online" },
+  { title: "Software Testing & QA Automation Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "6 Months", stipend: "Performance-based up to ₹20,000", category: "IT", skills: ["Selenium", "Cypress", "API Testing", "JUnit"], applicants: 162, isHot: true, type: "Live Online" },
+  { title: "Salesforce CRM & Developer Intern", company: "AADHYRA INNOVATIONS", location: "Bangalore / Online", duration: "6 Months", stipend: "Performance-based up to ₹20,000", category: "Salesforce", skills: ["Salesforce Admin", "Apex", "LWC", "Flow"], applicants: 178, isHot: true, type: "Live Online" },
+  { title: "Accounting & Tally GST Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "3 Months", stipend: "Performance-based", category: "Accounting", skills: ["TallyPrime", "GST Filing", "Financial Reporting", "Excel"], applicants: 205, isHot: true, type: "Live Online" },
+  { title: "HR Talent Acquisition Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "1 Month", stipend: "Performance-based up to ₹20,000–₹30,000", category: "HR", skills: ["Recruitment", "Candidate Screening", "Talent Acquisition"], applicants: 320, isHot: true, type: "30 Days Cohort" },
+  { title: "Digital Marketing Intern", company: "AADHYRA INNOVATIONS", location: "Hybrid", duration: "3 Months", stipend: "Performance-based", category: "Digital Marketing", skills: ["SEO", "Google Ads", "Social Media"], applicants: 410, isHot: true, type: "Part-time" },
+  { title: "UI/UX Design Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "2 Months", stipend: "Performance-based", category: "Graphic Design", skills: ["Figma", "Adobe XD", "Prototyping"], applicants: 156, isHot: false, type: "Part-time" },
+  { title: "Nursing Clinical Intern", company: "AADHYRA HEALTH CONNECT", location: "Bangalore", duration: "6 Months", stipend: "Performance-based", category: "Nursing", skills: ["Patient Care", "ICU", "Emergency Care"], applicants: 98, isHot: false, type: "Full-time" },
+  { title: "Data Analytics Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "6 Months", stipend: "Performance-based up to ₹20,000", category: "Data Science", skills: ["SQL", "Python", "Tableau", "Power BI"], applicants: 275, isHot: true, type: "Live Online" },
+  { title: "Content Writing Intern", company: "AADHYRA INNOVATIONS", location: "Work From Home", duration: "1 Month", stipend: "Performance-based", category: "Content Writing", skills: ["Blog Writing", "SEO Content", "Copywriting"], applicants: 530, isHot: false, type: "Part-time" },
 ];
 
 const InternshipPage = () => {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [selectedDuration, setSelectedDuration] = useState("All Durations");
+  const [selectedSoftwareCourse, setSelectedSoftwareCourse] = useState<string>(SOFTWARE_INTERNSHIP_COURSES[0].label);
 
   const filtered = internships.filter((i) => {
     const catMatch = selectedCategory === "All" || i.category === selectedCategory;
     const durMatch = selectedDuration === "All Durations" || i.duration === selectedDuration;
     return catMatch && durMatch;
   });
+
+  const hrProgram = INTERNSHIP_CATALOG.hr;
+  const swProgram = INTERNSHIP_CATALOG.software;
 
   return (
     <div className="min-h-screen bg-background">
@@ -71,13 +95,27 @@ const InternshipPage = () => {
         <section className="gradient-hero text-primary-foreground py-12 lg:py-16">
           <div className="container">
             <div className="max-w-3xl mx-auto text-center">
-              <Badge className="bg-accent/20 text-accent-foreground border-accent/30 mb-4">🔥 {internships.length}+ internships available</Badge>
+              <Badge className="bg-accent/20 text-accent-foreground border-accent/30 mb-4">
+                Structured HR & Software Internship Tracks
+              </Badge>
               <h1 className="font-heading text-3xl md:text-4xl lg:text-5xl font-bold mb-4">
                 Internships That Build Your Career
               </h1>
-              <p className="text-lg text-primary-foreground/80">
-                Get real work experience with stipend. Learn from industry experts and build your portfolio.
+              <p className="text-lg text-primary-foreground/85">
+                Structured 1–6 months HR &amp; Software internship programs for students and recent graduates. Gain real execution experience, Offer Letter, ID Card, and Verified Certificate.
               </p>
+              <div className="flex flex-wrap justify-center gap-4 mt-6">
+                <Link to="/internships/enroll?program=hr">
+                  <Button variant="accent" size="lg" className="rounded-full gap-2">
+                    Enroll HR Internship <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </Link>
+                <Link to="/internships/enroll?program=software">
+                  <Button variant="outline" size="lg" className="rounded-full border-2 border-primary-foreground bg-transparent text-primary-foreground hover:bg-primary-foreground/10 gap-2">
+                    Enroll Software Internship <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </Link>
+              </div>
             </div>
           </div>
         </section>
@@ -88,61 +126,156 @@ const InternshipPage = () => {
             <div className="flex flex-wrap justify-center gap-8 text-sm">
               <div className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-primary" /><span className="font-semibold text-foreground">10,000+</span><span className="text-muted-foreground">applications</span></div>
               <div className="flex items-center gap-2"><Building2 className="h-4 w-4 text-primary" /><span className="font-semibold text-foreground">500+</span><span className="text-muted-foreground">companies hiring</span></div>
-              <div className="flex items-center gap-2"><Star className="h-4 w-4 text-accent" /><span className="font-semibold text-foreground">95%</span><span className="text-muted-foreground">offer rate</span></div>
+              <div className="flex items-center gap-2"><Star className="h-4 w-4 text-accent" /><span className="font-semibold text-foreground">Official Docs</span><span className="text-muted-foreground">Offer Letter · ID Card · Certificate</span></div>
             </div>
           </div>
         </section>
 
-        {/* 30 Days HR Internship Spotlight Section */}
-        <section className="py-12 bg-muted/20 border-b">
-          <div className="container">
-            <div className="bg-card border rounded-2xl p-6 md:p-10 shadow-sm relative overflow-hidden">
-              <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none">
-                <Briefcase className="w-64 h-64" />
-              </div>
-              <div className="relative z-10">
-                <Badge className="bg-primary/10 text-primary border-primary/20 mb-4">⭐ Featured Program</Badge>
-                <h2 className="font-heading text-3xl md:text-4xl font-bold mb-4">30 Days HR Internship Program</h2>
-                <p className="text-muted-foreground text-lg mb-8 max-w-3xl">
-                  Learn practical HR work, earn incentives, gain real-time experience, and receive full-time opportunities based on your performance.
-                </p>
+        {/* Official Two-Track Program Cards */}
+        <section className="py-12 lg:py-16 bg-muted/20 border-b">
+          <div className="container space-y-8">
+            <div className="text-center max-w-2xl mx-auto">
+              <Badge variant="outline" className="mb-3 text-primary border-primary/30 bg-primary/5">Official Programs</Badge>
+              <h2 className="font-heading text-3xl md:text-4xl font-bold">Choose Your Internship Track</h2>
+              <p className="text-muted-foreground mt-2">
+                Separate dedicated dashboards, server-verified enrollment, and official credentials for both tracks.
+              </p>
+            </div>
 
-                <div className="grid md:grid-cols-3 gap-8 mb-8">
-                  <div className="space-y-4">
-                    <h3 className="font-bold flex items-center gap-2"><Target className="h-5 w-5 text-primary" /> The 3 Core Tasks</h3>
-                    <ul className="space-y-2 text-sm text-muted-foreground">
-                      <li className="flex items-start gap-2"><CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 shrink-0" /> Mandatory Course Hiring (Min 2 admissions)</li>
-                      <li className="flex items-start gap-2"><CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 shrink-0" /> Specialization (HR, Employer, Freelance, or Health)</li>
-                      <li className="flex items-start gap-2"><CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 shrink-0" /> Team Contribution & Daily Reporting</li>
+            <div className="grid lg:grid-cols-2 gap-8">
+              {/* HR Internship Card */}
+              <div className="bg-card border-2 border-primary/20 rounded-2xl p-6 md:p-8 shadow-card flex flex-col justify-between relative overflow-hidden">
+                <div>
+                  <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+                    <Badge className="bg-hr/15 text-hr border-hr/30 gap-1.5">
+                      <UserCheck className="h-3.5 w-3.5" /> {hrProgram.durationLabel}
+                    </Badge>
+                    <Badge variant="outline" className="text-xs">Cohort-Based</Badge>
+                  </div>
+
+                  <h3 className="font-heading text-2xl font-bold mb-2">{hrProgram.title}</h3>
+                  <p className="text-muted-foreground text-sm mb-6">{hrProgram.subtitle}</p>
+
+                  <div className="space-y-3 mb-6">
+                    <p className="text-xs font-bold uppercase tracking-wider text-primary">What You Learn & Do</p>
+                    <ul className="space-y-2 text-sm">
+                      {hrProgram.highlights.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <CheckCircle2 className="h-4 w-4 text-healthcare mt-0.5 shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
                     </ul>
                   </div>
 
-                  <div className="space-y-4">
-                    <h3 className="font-bold flex items-center gap-2"><DollarSign className="h-5 w-5 text-green-600" /> Earnings Structure</h3>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between border-b pb-1"><span>Beginner</span><span className="font-medium">₹1k – ₹3k</span></div>
-                      <div className="flex justify-between border-b pb-1"><span>Average</span><span className="font-medium">₹4k – ₹8k</span></div>
-                      <div className="flex justify-between"><span>Best Performer</span><span className="font-bold text-green-600">₹10k – ₹20k+</span></div>
-                    </div>
+                  <div className="rounded-xl bg-muted/50 border p-4 space-y-2 mb-6 text-sm">
+                    <p className="font-semibold flex items-center gap-2 text-foreground">
+                      <TrendingUp className="h-4 w-4 text-accent" /> Performance-Based Opportunities
+                    </p>
+                    <p className="text-foreground font-medium">• {hrProgram.stipendSummary}</p>
+                    <p className="text-foreground font-medium">• {hrProgram.fteSummary}</p>
+                    <p className="text-xs text-muted-foreground flex items-start gap-1.5 pt-1">
+                      <ShieldAlert className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{hrProgram.disclaimer}</span>
+                    </p>
                   </div>
 
-                  <div className="space-y-4">
-                    <h3 className="font-bold flex items-center gap-2"><Award className="h-5 w-5 text-accent" /> Completion Benefits</h3>
-                    <div className="flex flex-wrap gap-2 text-xs font-medium">
-                      <Badge variant="secondary">Certificate</Badge>
-                      <Badge variant="secondary">Experience Letter</Badge>
-                      <Badge variant="secondary">Incentives</Badge>
-                      <Badge variant="secondary">Team Leader Role</Badge>
-                      <Badge className="bg-primary/10 text-primary border-primary/20">Full-Time Job</Badge>
-                    </div>
+                  <div className="flex flex-wrap gap-2 mb-6">
+                    {hrProgram.deliverables.map((d) => (
+                      <Badge key={d} variant="secondary" className="gap-1">
+                        <Award className="h-3 w-3 text-primary" /> {d}
+                      </Badge>
+                    ))}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <Link to="/internships/enroll?course=hr-internship">
-                    <Button size="lg" className="gap-2">Apply for HR Internship <ArrowRight className="h-4 w-4" /></Button>
+                <div className="flex flex-wrap gap-3 pt-2 border-t">
+                  <Link to="/internships/enroll?program=hr" className="flex-1">
+                    <Button variant="accent" size="lg" className="w-full gap-2">
+                      <CreditCard className="h-4 w-4" /> Enroll HR Track
+                    </Button>
                   </Link>
-                  <p className="text-sm text-muted-foreground hidden sm:block">Learn • Earn • Build Career</p>
+                </div>
+              </div>
+
+              {/* Software Internship Card */}
+              <div className="bg-card border-2 border-accent/30 rounded-2xl p-6 md:p-8 shadow-card flex flex-col justify-between relative overflow-hidden">
+                <div>
+                  <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+                    <Badge className="bg-tech/15 text-tech border-tech/30 gap-1.5">
+                      <Code2 className="h-3.5 w-3.5" /> {swProgram.durationLabel} · Live Online
+                    </Badge>
+                    <Badge variant="outline" className="text-xs">Mentor-Led</Badge>
+                  </div>
+
+                  <h3 className="font-heading text-2xl font-bold mb-2">{swProgram.title}</h3>
+                  <p className="text-muted-foreground text-sm mb-6">{swProgram.subtitle}</p>
+
+                  <div className="space-y-3 mb-6">
+                    <p className="text-xs font-bold uppercase tracking-wider text-primary">Training & Engineering Delivery</p>
+                    <ul className="space-y-2 text-sm">
+                      {swProgram.highlights.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <CheckCircle2 className="h-4 w-4 text-healthcare mt-0.5 shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-xl bg-muted/50 border p-4 space-y-2 mb-6 text-sm">
+                    <p className="font-semibold flex items-center gap-2 text-foreground">
+                      <TrendingUp className="h-4 w-4 text-accent" /> Performance-Based Opportunities
+                    </p>
+                    <p className="text-foreground font-medium">• {swProgram.stipendSummary}</p>
+                    <p className="text-foreground font-medium">• {swProgram.fteSummary}</p>
+                    <p className="text-xs text-muted-foreground flex items-start gap-1.5 pt-1">
+                      <ShieldAlert className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{swProgram.disclaimer}</span>
+                    </p>
+                  </div>
+
+                  <div className="mb-5 space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-primary block">
+                      Select Course Specialization
+                    </label>
+                    <Select value={selectedSoftwareCourse} onValueChange={setSelectedSoftwareCourse}>
+                      <SelectTrigger className="bg-background">
+                        <SelectValue placeholder="Choose a course" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                          <SelectItem key={course.id} value={course.label}>
+                            {course.label} ({course.duration})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-muted-foreground">
+                      Skills:{" "}
+                      {SOFTWARE_INTERNSHIP_COURSES.find((c) => c.label === selectedSoftwareCourse)?.skills ||
+                        "Java, Python, Full Stack & Domain Tracks"}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 mb-6">
+                    {swProgram.deliverables.map((d) => (
+                      <Badge key={d} variant="secondary" className="gap-1">
+                        <FileText className="h-3 w-3 text-primary" /> {d}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-2 border-t">
+                  <Link
+                    to={`/internships/enroll?program=software&course=${encodeURIComponent(selectedSoftwareCourse)}`}
+                    className="flex-1"
+                  >
+                    <Button size="lg" className="w-full gap-2">
+                      <CreditCard className="h-4 w-4" /> Enroll Software Track
+                    </Button>
+                  </Link>
                 </div>
               </div>
             </div>
@@ -160,7 +293,6 @@ const InternshipPage = () => {
         <section className="py-8 lg:py-12">
           <div className="container">
             <div className="grid lg:grid-cols-[280px_1fr] gap-8">
-              {/* Sidebar Filters */}
               <aside className="space-y-6">
                 <div className="bg-card rounded-xl border p-5">
                   <div className="flex items-center gap-2 mb-4">
@@ -173,7 +305,15 @@ const InternshipPage = () => {
                       <label className="text-sm font-medium text-foreground mb-2 block">Category</label>
                       <div className="flex flex-wrap gap-2">
                         {categories.map((cat) => (
-                          <button key={cat} onClick={() => setSelectedCategory(cat)} className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${selectedCategory === cat ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:border-primary"}`}>
+                          <button
+                            key={cat}
+                            onClick={() => setSelectedCategory(cat)}
+                            className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${
+                              selectedCategory === cat
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-card text-muted-foreground border-border hover:border-primary"
+                            }`}
+                          >
                             {cat}
                           </button>
                         ))}
@@ -184,7 +324,15 @@ const InternshipPage = () => {
                       <label className="text-sm font-medium text-foreground mb-2 block">Duration</label>
                       <div className="flex flex-wrap gap-2">
                         {durations.map((dur) => (
-                          <button key={dur} onClick={() => setSelectedDuration(dur)} className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${selectedDuration === dur ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:border-primary"}`}>
+                          <button
+                            key={dur}
+                            onClick={() => setSelectedDuration(dur)}
+                            className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${
+                              selectedDuration === dur
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-card text-muted-foreground border-border hover:border-primary"
+                            }`}
+                          >
                             {dur}
                           </button>
                         ))}
@@ -194,7 +342,6 @@ const InternshipPage = () => {
                 </div>
               </aside>
 
-              {/* Internship Cards */}
               <div>
                 <div className="flex items-center justify-between mb-6">
                   <p className="text-sm text-muted-foreground">{filtered.length} internships found</p>
@@ -207,7 +354,7 @@ const InternshipPage = () => {
                         <div className="flex-1">
                           <div className="flex items-center gap-2 flex-wrap mb-1">
                             <h3 className="font-heading font-semibold text-foreground group-hover:text-primary transition-colors">{intern.title}</h3>
-                            {intern.isHot && <Badge className="bg-destructive/10 text-destructive text-xs">🔥 Actively hiring</Badge>}
+                            {intern.isHot && <Badge className="bg-destructive/10 text-destructive text-xs">Actively hiring</Badge>}
                           </div>
                           <p className="text-sm text-muted-foreground mb-3">{intern.company}</p>
 
@@ -227,7 +374,13 @@ const InternshipPage = () => {
 
                         <div className="flex flex-col items-end gap-2">
                           <span className="text-xs text-muted-foreground flex items-center gap-1"><Users className="h-3 w-3" />{intern.applicants} applicants</span>
-                          <Link to="/apply">
+                          <Link
+                            to={
+                              intern.category === "HR"
+                                ? "/internships/enroll?program=hr"
+                                : `/internships/enroll?program=software&course=${encodeURIComponent(intern.title.replace(/ Intern$/, ""))}`
+                            }
+                          >
                             <Button size="sm" className="group/btn">
                               Apply Now <ArrowRight className="h-3 w-3 transition-transform group-hover/btn:translate-x-1" />
                             </Button>

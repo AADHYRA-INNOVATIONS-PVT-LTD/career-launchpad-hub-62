@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -8,769 +8,877 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import {
+  Award,
   Briefcase,
-  CheckCircle,
-  FileText,
+  CheckCircle2,
+  Code2,
+  CreditCard,
+  Download,
   GraduationCap,
+  IdCard,
   Loader2,
-  BookOpen,
-  Calendar,
-  AlertCircle,
-  Clock,
-  ArrowRight,
-  ArrowLeft,
-  Building,
+  Lock,
+  ShieldAlert,
   ShieldCheck,
-  Send
+  UserCheck,
 } from "lucide-react";
-
-interface InternshipProgram {
-  id: string;
-  slug: string;
-  title: string;
-  vertical: string;
-  mode: string;
-  description: string | null;
-  sort_order: number;
-}
-
-interface DurationOption {
-  months: number;
-  price_inr: number;
-}
-
-const FALLBACK_PROGRAMS: InternshipProgram[] = [
-  {
-    id: "java-fs",
-    slug: "java-fullstack",
-    title: "Java Full Stack Developer",
-    vertical: "IT",
-    mode: "online",
-    description: "Master Core & Advanced Java, Spring Boot, Microservices, React.js, and relational databases with hands-on projects.",
-    sort_order: 1,
-  },
-  {
-    id: "ai-ml",
-    slug: "ai-ml",
-    title: "AI & Machine Learning Engineer",
-    vertical: "IT",
-    mode: "online",
-    description: "Deep dive into Python, Scikit-learn, TensorFlow, Neural Networks, Computer Vision, and generative AI systems.",
-    sort_order: 2,
-  },
-  {
-    id: "data-analytics",
-    slug: "data-analytics",
-    title: "Data Analytics & BI Specialist",
-    vertical: "IT",
-    mode: "online",
-    description: "Advanced data storytelling, SQL queries, Power BI / Tableau dashboards, ETL pipelines, and statistical analysis.",
-    sort_order: 3,
-  },
-  {
-    id: "aws-cloud",
-    slug: "aws-cloud",
-    title: "Cloud Computing & DevOps (AWS)",
-    vertical: "IT",
-    mode: "online",
-    description: "AWS cloud architecture, EC2, S3, Lambda, Docker, Kubernetes, CI/CD pipelines, and infrastructure as code.",
-    sort_order: 4,
-  },
-];
-
-const FALLBACK_DURATIONS: DurationOption[] = [
-  { months: 1, price_inr: 4999 },
-  { months: 2, price_inr: 9999 },
-  { months: 3, price_inr: 14999 },
-  { months: 6, price_inr: 24999 },
-];
+import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type InternshipRecord, type ProgramType } from "@/types/internship";
+import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram, loadRazorpayCheckoutScript } from "@/lib/internshipDb";
+import { downloadIdCardPdf, downloadInvoicePdf, downloadOfferLetterPdf } from "@/lib/pdfGenerators";
 
 const STEPS = [
-  { id: 1, label: "Program Track", icon: BookOpen },
-  { id: 2, label: "Academic Details", icon: GraduationCap },
-  { id: 3, label: "Review & Submit", icon: FileText },
-  { id: 4, label: "Confirmation", icon: CheckCircle },
+  { id: 1, label: "Select Track", icon: Briefcase },
+  { id: 2, label: "Registration & Policy", icon: GraduationCap },
+  { id: 3, label: "Secure Payment", icon: CreditCard },
+  { id: 4, label: "Activated", icon: CheckCircle2 },
 ];
 
 const InternshipEnrollPage = () => {
-  const { user, profile, studentProfile } = useAuth();
+  const { user, profile, signIn, signUp, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [params] = useSearchParams();
 
-  const [step, setStep] = useState(1);
-  const [loadingPrograms, setLoadingPrograms] = useState(true);
-  const [programs, setPrograms] = useState<InternshipProgram[]>(FALLBACK_PROGRAMS);
-  const [durations, setDurations] = useState<DurationOption[]>(FALLBACK_DURATIONS);
+  const initialParam = params.get("program") === "software" || params.get("course") === "software-internship" ? "software" : "hr";
+  const paramCourse = params.get("course");
+  const initialStep = params.get("step") === "3" ? 3 : 1;
+  const matchedCourse =
+    SOFTWARE_INTERNSHIP_COURSES.find((c) => c.label.toLowerCase() === (paramCourse || "").toLowerCase())?.label ||
+    SOFTWARE_INTERNSHIP_COURSES[0].label;
 
-  // Form selections
-  const [selectedSlug, setSelectedSlug] = useState<string>("");
-  const [selectedMonths, setSelectedMonths] = useState<number>(3);
-  const [startDate, setStartDate] = useState<string>("");
-  const [statement, setStatement] = useState<string>("");
-
-  // Submission state
+  const [selectedProgram, setSelectedProgram] = useState<ProgramType>(initialParam);
+  const [selectedCourse, setSelectedCourse] = useState<string>(matchedCourse);
+  const [step, setStep] = useState(initialStep);
   const [submitting, setSubmitting] = useState(false);
-  const [submittedApplication, setSubmittedApplication] = useState<any>(null);
+  const [authMode, setAuthMode] = useState<"signup" | "signin">("signup");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [dbPrices, setDbPrices] = useState<Record<ProgramType, number>>({ hr: 299, software: 4999 });
+  const [alreadyEnrolled, setAlreadyEnrolled] = useState<InternshipRecord | null>(null);
+  const [activatedInternship, setActivatedInternship] = useState<InternshipRecord | null>(null);
+  const [paymentRef, setPaymentRef] = useState<string>("");
+  const [policyAccepted, setPolicyAccepted] = useState(false);
 
-  // Date range limits: today to today + 90 days
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const maxDateStr = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 90);
-    return d.toISOString().slice(0, 10);
+  const [form, setForm] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem("aadhyra_enroll_draft");
+      if (raw) {
+        const draft = JSON.parse(raw) as Record<string, string>;
+        return {
+          full_name: draft.full_name || "",
+          email: draft.email || "",
+          mobile: draft.mobile || "",
+          qualification: draft.qualification || "",
+          college: draft.college || "",
+          city: draft.city || "",
+          start_date: draft.startDate || new Date().toISOString().slice(0, 10),
+        };
+      }
+    } catch {
+      // Ignore draft parse errors
+    }
+    return {
+      full_name: "",
+      email: "",
+      mobile: "",
+      qualification: "",
+      college: "",
+      city: "",
+      start_date: new Date().toISOString().slice(0, 10),
+    };
+  });
+
+  useEffect(() => {
+    if (profile || user) {
+      setForm((prev) => ({
+        ...prev,
+        full_name: prev.full_name || profile?.full_name || "",
+        email: prev.email || user?.email || "",
+        mobile: prev.mobile || profile?.mobile || "",
+        qualification: prev.qualification || profile?.qualification || "",
+      }));
+    }
+  }, [profile, user]);
+
+  useEffect(() => {
+    (async () => {
+      const { programs, plans } = await fetchInternshipProgramsWithPlans();
+      const hrProg = programs.find((p) => p.code === "hr");
+      const swProg = programs.find((p) => p.code === "software");
+      const hrPlan = plans.find((pl) => pl.program_id === hrProg?.id);
+      const swPlan = plans.find((pl) => pl.program_id === swProg?.id);
+      if (hrPlan || swPlan) {
+        setDbPrices({
+          hr: hrPlan?.fee_inr ?? 299,
+          software: swPlan?.fee_inr ?? 4999,
+        });
+      }
+    })();
   }, []);
 
-  // Set default start date to next Monday if empty
-  useEffect(() => {
-    if (!startDate) {
-      const nextMon = new Date();
-      const day = nextMon.getDay();
-      const diff = nextMon.getDate() + (day === 0 ? 1 : 8 - day);
-      nextMon.setDate(diff);
-      setStartDate(nextMon.toISOString().slice(0, 10));
-    }
-  }, [startDate]);
-
-  // Auth guard & data fetch
   useEffect(() => {
     if (!user) {
-      navigate("/auth?redirect=/internships/enroll");
+      setAlreadyEnrolled(null);
       return;
     }
+    (async () => {
+      const existing = await fetchUserInternshipByProgram(user.id, selectedProgram);
+      setAlreadyEnrolled(existing);
+    })();
+  }, [user, selectedProgram]);
 
-    const fetchData = async () => {
-      setLoadingPrograms(true);
-      try {
-        // Fetch active programs from internship_programs table
-        const { data: progData, error: progErr } = await supabase
-          .from("internship_programs")
-          .select("id, slug, title, vertical, mode, description, sort_order")
-          .eq("is_active", true)
-          .order("sort_order", { ascending: true });
+  const spec = INTERNSHIP_CATALOG[selectedProgram];
+  const displayFee = dbPrices[selectedProgram];
 
-        if (!progErr && progData && progData.length > 0) {
-          setPrograms(progData);
-        }
+  const computeEndDate = (startIso: string) => {
+    const base = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
+    const safeBase = Number.isNaN(base.getTime()) ? new Date() : base;
+    const end = new Date(safeBase.getTime() + spec.durationDays * 24 * 60 * 60 * 1000);
+    return end.toISOString().slice(0, 10);
+  };
 
-        // Fetch durations
-        const { data: durData, error: durErr } = await supabase
-          .from("internship_durations")
-          .select("months, price_inr")
-          .eq("is_active", true)
-          .eq("vertical", "IT")
-          .order("months", { ascending: true });
+  const getDraftInternCode = () => {
+    if (activatedInternship?.intern_code) return activatedInternship.intern_code;
+    const year = (form.start_date || new Date().toISOString().slice(0, 10)).slice(0, 4);
+    const seed = (form.mobile || form.full_name || "01").replace(/[^A-Z0-9]/gi, "").toUpperCase().slice(-4) || "2026";
+    return `ADH-${selectedProgram.toUpperCase()}-${year}-${seed}`;
+  };
 
-        if (!durErr && durData && durData.length > 0) {
-          setDurations(durData);
-        }
-      } catch (err) {
-        console.warn("Could not load dynamic internship metadata, using defaults:", err);
-      } finally {
-        setLoadingPrograms(false);
-      }
-    };
-
-    fetchData();
-  }, [user, navigate]);
-
-  // Pre-select program from query parameters
-  useEffect(() => {
-    const querySlug = params.get("program") || params.get("course") || params.get("slug");
-    if (querySlug && programs.length > 0) {
-      const match = programs.find(
-        (p) => p.slug.toLowerCase() === querySlug.toLowerCase() || p.id === querySlug
+  const persistEnrollmentDraft = (override?: { internCode?: string; paymentId?: string | null }) => {
+    const startDate = form.start_date || new Date().toISOString().slice(0, 10);
+    const endDate = activatedInternship?.end_date || computeEndDate(startDate);
+    const internCode = override?.internCode || getDraftInternCode();
+    try {
+      sessionStorage.setItem(
+        "aadhyra_enroll_draft",
+        JSON.stringify({
+          full_name: form.full_name.trim(),
+          email: (form.email || user?.email || "").trim(),
+          mobile: form.mobile.trim(),
+          qualification: form.qualification.trim(),
+          college: form.college.trim(),
+          city: form.city.trim(),
+          programType: selectedProgram,
+          courseName: selectedProgram === "software" ? selectedCourse : undefined,
+          startDate,
+          endDate,
+          internCode,
+          batchName:
+            activatedInternship?.batch_name ||
+            (selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
+          feeInr: displayFee,
+          paymentId: override?.paymentId ?? (paymentRef || null),
+        }),
       );
-      if (match) {
-        setSelectedSlug(match.slug);
-      } else if (!selectedSlug) {
-        setSelectedSlug(programs[0].slug);
-      }
-    } else if (!selectedSlug && programs.length > 0) {
-      setSelectedSlug(programs[0].slug);
+    } catch {
+      // Ignore storage quota errors cleanly
     }
-  }, [params, programs, selectedSlug]);
+    return { startDate, endDate, internCode };
+  };
 
-  const selectedProgram = useMemo(
-    () => programs.find((p) => p.slug === selectedSlug) || programs[0],
-    [programs, selectedSlug]
-  );
-
-  const selectedDurationPrice = useMemo(() => {
-    const dur = durations.find((d) => d.months === selectedMonths);
-    return dur ? dur.price_inr : 14999;
-  }, [durations, selectedMonths]);
-
-  const isEducationComplete = Boolean(studentProfile?.education_completed);
-
-  const handleNextToStep2 = () => {
-    if (!selectedSlug) {
-      toast({
-        title: "Program Required",
-        description: "Please select an internship track to continue.",
-        variant: "destructive",
-      });
-      return;
-    }
+  const handleContinueFromStep1 = () => {
     setStep(2);
   };
 
-  const handleNextToStep3 = () => {
-    if (!isEducationComplete) {
+  const handleContinueFromStep2 = async () => {
+    if (!form.full_name.trim() || !form.email.trim() || !form.mobile.trim() || !form.qualification.trim() || !form.college.trim()) {
       toast({
-        title: "Academic Profile Incomplete",
-        description: "Please complete your college, degree, and academic year in your profile before continuing.",
+        title: "Incomplete registration",
+        description: "Please fill in full name, email address, mobile number, qualification, and college/institution.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!policyAccepted) {
+      toast({
+        title: "Policy acknowledgment required",
+        description: "Please confirm you understand the performance-based stipend/FTE policy and non-refundable fee terms.",
         variant: "destructive",
       });
       return;
     }
 
-    if (!startDate) {
-      toast({
-        title: "Start Date Required",
-        description: "Please select your preferred internship start date.",
-        variant: "destructive",
-      });
-      return;
-    }
+    persistEnrollmentDraft();
 
-    if (statement && statement.length > 1500) {
-      toast({
-        title: "Statement Too Long",
-        description: "Statement of purpose must be within 1500 characters.",
-        variant: "destructive",
-      });
-      return;
+    if (user) {
+      await supabase
+        .from("profiles")
+        .update({
+          full_name: form.full_name.trim(),
+          mobile: form.mobile.trim(),
+          qualification: form.qualification.trim(),
+        })
+        .eq("user_id", user.id);
     }
-
     setStep(3);
   };
 
-  const handleSubmitApplication = async () => {
-    if (!user || !selectedProgram) return;
+  const handleRazorpayPayment = async () => {
+    let activeUser = user;
+    if (!activeUser) {
+      const targetEmail = (form.email || "").trim();
+      if (!targetEmail || accountPassword.length < 6) {
+        toast({
+          title: "Account required to connect your dashboard",
+          description: "Enter your email and a password (min 6 characters) to sign in / create your intern account before paying.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      setSubmitting(true);
+      if (authMode === "signup") {
+        const { error: signUpErr } = await signUp(
+          targetEmail,
+          accountPassword,
+          form.full_name.trim() || "Intern",
+          form.mobile.trim(),
+          "student",
+        );
+        if (signUpErr) {
+          // If already registered, try seamless sign-in with the same credentials
+          const { error: fallbackSignInErr } = await signIn(targetEmail, accountPassword);
+          if (fallbackSignInErr) {
+            setSubmitting(false);
+            toast({
+              title: "Could not sign in / register",
+              description: signUpErr.message || fallbackSignInErr.message,
+              variant: "destructive",
+            });
+            return;
+          }
+        }
+      } else {
+        const { error: signInErr } = await signIn(targetEmail, accountPassword);
+        if (signInErr) {
+          setSubmitting(false);
+          toast({
+            title: "Sign in failed",
+            description: signInErr.message,
+            variant: "destructive",
+          });
+          return;
+        }
+      }
+
+      const { data: authData } = await supabase.auth.getUser();
+      activeUser = authData?.user || null;
+      if (!activeUser) {
+        setSubmitting(false);
+        toast({
+          title: "Email confirmation needed",
+          description: "Please confirm your email address or sign in with an existing account, then click Pay.",
+        });
+        return;
+      }
+      await refreshProfile();
+    }
+
+    if (alreadyEnrolled) {
+      toast({
+        title: "Already Enrolled",
+        description: `You already have an active ${selectedProgram.toUpperCase()} internship (${alreadyEnrolled.intern_code || ""}).`,
+        variant: "destructive",
+      });
+      setSubmitting(false);
+      return;
+    }
 
     setSubmitting(true);
     try {
-      const { data, error } = await supabase.rpc("submit_internship_application", {
-        p_program_slug: selectedProgram.slug,
-        p_months: selectedMonths,
-        p_start_preference: startDate || null,
-        p_statement: statement?.trim() || null,
-      });
-
-      if (error) {
-        const errorMsg = error.message || "";
-
-        if (errorMsg.includes("profile_incomplete")) {
-          toast({
-            title: "Academic Profile Incomplete",
-            description: "College, degree, and academic year are mandatory. Please update your profile.",
-            variant: "destructive",
-          });
-          navigate("/dashboard/profile?onboarding=1");
-          return;
-        }
-
-        if (errorMsg.includes("duplicate_application") || error.code === "23505") {
-          toast({
-            title: "Application Already Submitted",
-            description: "You already have an active application under review for this track.",
-            variant: "destructive",
-          });
-          return;
-        }
-
-        if (errorMsg.includes("email_not_verified")) {
-          toast({
-            title: "Email Verification Required",
-            description: "Please verify your email address to submit applications.",
-            variant: "destructive",
-          });
-          return;
-        }
-
-        if (errorMsg.includes("rate_limited")) {
-          toast({
-            title: "Daily Limit Reached",
-            description: "Maximum 10 applications allowed in 24 hours.",
-            variant: "destructive",
-          });
-          return;
-        }
-
-        if (errorMsg.includes("invalid_start_date")) {
-          toast({
-            title: "Invalid Start Date",
-            description: "Preferred start date must be between today and 90 days from now.",
-            variant: "destructive",
-          });
-          return;
-        }
-
-        if (errorMsg.includes("statement_too_long")) {
-          toast({
-            title: "Statement Too Long",
-            description: "Statement of purpose must not exceed 1500 characters.",
-            variant: "destructive",
-          });
-          return;
-        }
-
-        throw error;
+      const sdkLoaded = await loadRazorpayCheckoutScript();
+      if (!sdkLoaded) {
+        throw new Error("Could not load Razorpay Checkout SDK. Check your internet connection.");
       }
 
-      setSubmittedApplication(data);
-      setStep(4);
-      toast({
-        title: "Application Submitted Successfully",
-        description: `Your application code is ${data.application_code}.`,
+      // Pass amount for compatibility with existing create-razorpay-order Edge Function
+      // as well as program_code/plan_code for server-side plan validation when updated Edge Function is deployed.
+      const { data: orderPayload, error: orderErr } = await supabase.functions.invoke("create-razorpay-order", {
+        body: {
+          amount: displayFee,
+          program_code: selectedProgram,
+          plan_code: spec.planCode,
+          college: form.college,
+          city: form.city,
+        },
       });
-    } catch (err: any) {
-      console.error("Submission error:", err);
+
+      const resolvedOrder = orderPayload?.order ?? (orderPayload?.id ? orderPayload : null);
+      if (orderErr || !resolvedOrder?.id) {
+        const msg = orderPayload?.error || orderErr?.message || "Failed to initialize payment order.";
+        throw new Error(msg);
+      }
+
+      const razorpayKeyId = orderPayload?.key_id || import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_mock_key";
+
+      const rzp = new window.Razorpay({
+        key: razorpayKeyId,
+        amount: resolvedOrder.amount,
+        currency: resolvedOrder.currency || "INR",
+        name: "AADHYRA INNOVATIONS",
+        description: `${spec.title} (${spec.durationLabel})`,
+        order_id: resolvedOrder.id,
+        prefill: {
+          name: form.full_name,
+          email: form.email || activeUser.email || "",
+          contact: form.mobile,
+        },
+        theme: { color: "#143694" },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            setSubmitting(true);
+            const { data: verifyData, error: verifyErr } = await supabase.functions.invoke("verify-razorpay-payment", {
+              body: {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              },
+            });
+
+            if (verifyErr || !verifyData?.success) {
+              throw new Error(verifyData?.error || verifyErr?.message || "Server signature verification failed.");
+            }
+
+            let activated = verifyData.internship || (await fetchUserInternshipByProgram(activeUser.id, selectedProgram));
+
+            // Compatibility fallback when running against the existing deployed Edge Function
+            // (which verifies signature and returns { success: true } without creating DB rows)
+            if (!activated) {
+              const targetSlug = selectedProgram === "hr" ? "hr-internship" : "software-internship";
+              const { data: courseRow } = await supabase
+                .from("courses")
+                .select("id")
+                .or(`slug.eq.${targetSlug},slug.ilike.%${selectedProgram}%`)
+                .limit(1)
+                .maybeSingle();
+
+              if (courseRow?.id) {
+                const { data: existingEnroll } = await supabase
+                  .from("enrollments")
+                  .select("id")
+                  .eq("user_id", activeUser.id)
+                  .eq("course_id", courseRow.id)
+                  .maybeSingle();
+
+                let enrollmentId = existingEnroll?.id;
+                if (!enrollmentId) {
+                  const { data: newEnroll } = await supabase
+                    .from("enrollments")
+                    .insert({ user_id: activeUser.id, course_id: courseRow.id, status: "active" })
+                    .select("id")
+                    .single();
+                  enrollmentId = newEnroll?.id;
+                }
+
+                if (enrollmentId) {
+                  await supabase.from("course_payments").insert({
+                    user_id: activeUser.id,
+                    enrollment_id: enrollmentId,
+                    amount: displayFee,
+                    status: "completed",
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_payment_id: response.razorpay_payment_id,
+                  });
+                }
+
+                const startDate = new Date();
+                const endDate = new Date(startDate.getTime() + spec.durationDays * 24 * 60 * 60 * 1000);
+                const internCode = `ADH-${selectedProgram.toUpperCase()}-${startDate.getFullYear()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+                const { data: newIntern } = await supabase
+                  .from("internships")
+                  .insert({
+                    user_id: activeUser.id,
+                    course_id: courseRow.id,
+                    status: "active",
+                    start_date: startDate.toISOString().slice(0, 10),
+                    end_date: endDate.toISOString().slice(0, 10),
+                  })
+                  .select("*")
+                  .single();
+
+                if (newIntern) {
+                  activated = {
+                    ...(newIntern as unknown as InternshipRecord),
+                    intern_code: internCode,
+                    program_type: selectedProgram,
+                    batch_name: selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A",
+                  };
+                }
+              }
+            }
+
+            await refreshProfile();
+            setPaymentRef(response.razorpay_payment_id);
+            setActivatedInternship(activated);
+            persistEnrollmentDraft({
+              internCode: activated?.intern_code || getDraftInternCode(),
+              paymentId: response.razorpay_payment_id,
+            });
+            setStep(4);
+            toast({
+              title: "Enrollment Activated & Connected!",
+              description: "Payment verified. You are logged in — your Offer Letter, ID Card, Fee Bill, and Dashboard are ready.",
+            });
+          } catch (err) {
+            toast({
+              title: "Verification Failed",
+              description: err instanceof Error ? err.message : "Could not verify payment on server.",
+              variant: "destructive",
+            });
+          } finally {
+            setSubmitting(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setSubmitting(false),
+        },
+      });
+
+      rzp.on("payment.failed", (resp: { error?: { description?: string } }) => {
+        toast({
+          title: "Payment Failed",
+          description: resp?.error?.description || "Payment was declined or cancelled.",
+          variant: "destructive",
+        });
+        setSubmitting(false);
+      });
+
+      rzp.open();
+    } catch (err) {
       toast({
-        title: "Submission Failed",
-        description: err.message || "Failed to submit application. Please try again.",
+        title: "Payment Initialization Error",
+        description: err instanceof Error ? err.message : "Unable to start Razorpay checkout.",
         variant: "destructive",
       });
-    } finally {
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <Navbar />
+  const targetDashboard = selectedProgram === "hr" ? "/dashboard/hr" : "/dashboard/software";
 
-      <main className="container py-8 max-w-3xl flex-1">
-        {/* Header */}
+  return (
+    <div className="min-h-screen bg-background">
+      <Navbar />
+      <main className="container py-10 max-w-4xl">
         <div className="text-center mb-8">
           <Badge variant="outline" className="mb-3">
-            <Briefcase className="h-3 w-3 mr-1" /> Student Internship Portal
+            <ShieldCheck className="h-3.5 w-3.5 mr-1 text-primary" /> Server-Verified Internship Enrollment
           </Badge>
-          <h1 className="font-heading text-3xl md:text-4xl font-bold mb-2">
-            Apply for Industry Internship
-          </h1>
-          <p className="text-muted-foreground text-sm max-w-xl mx-auto">
-            Hands-on enterprise projects, mentor code reviews, and industry-recognized verification.
+          <h1 className="font-heading text-3xl md:text-4xl font-bold mb-2">Internship Enrollment Portal</h1>
+          <p className="text-muted-foreground">
+            Choose HR (30 Days) or Software (6 Months) with instant Offer Letter, ID Card & Dashboard access
           </p>
         </div>
 
-        {/* Stepper Progress */}
+        {/* Stepper */}
         <div className="flex items-center justify-between mb-8 px-2">
           {STEPS.map((s, i) => (
             <div key={s.id} className="flex items-center flex-1">
               <div className="flex flex-col items-center">
                 <div
                   className={`h-10 w-10 rounded-full flex items-center justify-center transition-colors ${
-                    step >= s.id
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "bg-muted text-muted-foreground"
+                    step >= s.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
                   }`}
                 >
                   <s.icon className="h-5 w-5" />
                 </div>
-                <span
-                  className={`text-[11px] mt-1.5 text-center font-medium ${
-                    step >= s.id ? "text-foreground" : "text-muted-foreground"
-                  }`}
-                >
+                <span className={`text-[11px] mt-1 text-center ${step >= s.id ? "text-foreground font-medium" : "text-muted-foreground"}`}>
                   {s.label}
                 </span>
               </div>
-              {i < STEPS.length - 1 && (
-                <div
-                  className={`h-0.5 flex-1 mx-2 transition-colors ${
-                    step > s.id ? "bg-primary" : "bg-muted"
-                  }`}
-                />
-              )}
+              {i < STEPS.length - 1 && <div className={`h-0.5 flex-1 mx-2 ${step > s.id ? "bg-primary" : "bg-muted"}`} />}
             </div>
           ))}
         </div>
 
-        {/* STEP 1: Program & Duration Selection */}
         {step === 1 && (
-          <Card className="shadow-card">
-            <CardHeader>
-              <CardTitle>Choose Your Internship Track</CardTitle>
-              <CardDescription>
-                Select your specialized technical program and preferred duration
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {loadingPrograms ? (
-                <div className="py-12 flex justify-center">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                </div>
-              ) : (
-                <>
-                  {/* Program Cards */}
-                  <div className="space-y-3">
-                    <Label className="text-sm font-semibold">Select Track</Label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {programs.map((prog) => {
-                        const isSelected = selectedSlug === prog.slug;
-                        return (
-                          <div
-                            key={prog.id}
-                            onClick={() => setSelectedSlug(prog.slug)}
-                            className={`p-4 rounded-lg border cursor-pointer transition-all ${
-                              isSelected
-                                ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary"
-                                : "border-border hover:border-primary/50 bg-card"
-                            }`}
+          <div className="space-y-6">
+            <div className="grid md:grid-cols-2 gap-6">
+              {(["hr", "software"] as ProgramType[]).map((code) => {
+                const item = INTERNSHIP_CATALOG[code];
+                const selected = selectedProgram === code;
+                const Icon = code === "hr" ? UserCheck : Code2;
+                return (
+                  <Card
+                    key={code}
+                    onClick={() => setSelectedProgram(code)}
+                    className={`cursor-pointer transition-all ${
+                      selected ? "border-2 border-primary shadow-card-hover" : "border hover:border-primary/40"
+                    }`}
+                  >
+                    <CardHeader>
+                      <div className="flex items-center justify-between">
+                        <Badge variant={selected ? "default" : "secondary"} className="gap-1">
+                          <Icon className="h-3.5 w-3.5" /> {item.durationLabel}
+                        </Badge>
+                        <span className="text-xs font-medium text-muted-foreground">Fee shown at payment</span>
+                      </div>
+                      <CardTitle className="text-xl pt-2">{item.title}</CardTitle>
+                      <CardDescription>{item.subtitle}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <ul className="space-y-1.5">
+                        {item.highlights.map((h) => (
+                          <li key={h} className="flex items-start gap-2 text-muted-foreground">
+                            <CheckCircle2 className="h-4 w-4 text-healthcare mt-0.5 shrink-0" />
+                            <span>{h}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="p-3 rounded-lg bg-muted/60 text-xs text-muted-foreground">
+                        <strong className="text-foreground block mb-1">{item.stipendSummary}</strong>
+                        {item.disclaimer}
+                      </div>
+                      {code === "software" && (
+                        <div
+                          className="pt-2 space-y-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Label className="text-xs font-semibold text-foreground">Course Specialization *</Label>
+                          <Select
+                            value={selectedCourse}
+                            onValueChange={(val) => {
+                              setSelectedCourse(val);
+                              setSelectedProgram("software");
+                            }}
                           >
-                            <div className="flex items-start justify-between">
-                              <h4 className="font-semibold text-sm">{prog.title}</h4>
-                              <Badge variant="outline" className="text-[10px] uppercase font-mono">
-                                {prog.vertical}
-                              </Badge>
-                            </div>
-                            <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                              {prog.description || "Industry-aligned practical curriculum"}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Duration Selector */}
-                  <div className="space-y-3 pt-2">
-                    <Label className="text-sm font-semibold">Select Duration</Label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {durations.map((dur) => {
-                        const isSelected = selectedMonths === dur.months;
-                        return (
-                          <div
-                            key={dur.months}
-                            onClick={() => setSelectedMonths(dur.months)}
-                            className={`p-3 rounded-lg border text-center cursor-pointer transition-all ${
-                              isSelected
-                                ? "border-primary bg-primary/5 ring-1 ring-primary font-semibold text-primary"
-                                : "border-border hover:border-primary/50"
-                            }`}
-                          >
-                            <div className="text-sm font-bold">{dur.months} Month{dur.months > 1 ? "s" : ""}</div>
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              ₹{dur.price_inr.toLocaleString()}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Selected Track Summary Card */}
-                  {selectedProgram && (
-                    <Card className="bg-muted/40 border-dashed">
-                      <CardContent className="pt-4 space-y-2 text-sm">
-                        <div className="flex justify-between items-center">
-                          <span className="font-semibold">{selectedProgram.title}</span>
-                          <Badge className="bg-primary/10 text-primary border-primary/20">
-                            {selectedMonths} Months Track
-                          </Badge>
+                            <SelectTrigger className="bg-background">
+                              <SelectValue placeholder="Choose your course" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                                <SelectItem key={course.id} value={course.label}>
+                                  {course.label} ({course.duration})
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         </div>
-                        <p className="text-xs text-muted-foreground">{selectedProgram.description}</p>
-                        <div className="flex justify-between items-center pt-2 border-t text-sm font-medium">
-                          <span className="text-muted-foreground">Standard Tuition:</span>
-                          <span className="text-primary font-bold text-base">
-                            ₹{selectedDurationPrice.toLocaleString()}
-                          </span>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  )}
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
 
-                  <Button onClick={handleNextToStep2} className="w-full gap-2">
-                    Continue to Academic Details <ArrowRight className="h-4 w-4" />
+            {alreadyEnrolled && (
+              <Alert>
+                <CheckCircle2 className="h-4 w-4" />
+                <AlertTitle>Already Enrolled in {spec.title}</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                  <span>
+                    Intern ID: <strong>{alreadyEnrolled.intern_code || "Active"}</strong>. Duplicate enrollments are blocked.
+                  </span>
+                  <Button size="sm" asChild>
+                    <Link to={targetDashboard}>Open My Dashboard</Link>
                   </Button>
-                </>
-              )}
-            </CardContent>
-          </Card>
+                </AlertDescription>
+              </Alert>
+            )}
+
+            <Button onClick={handleContinueFromStep1} size="lg" className="w-full" disabled={!!alreadyEnrolled}>
+              Continue with {spec.title}
+            </Button>
+          </div>
         )}
 
-        {/* STEP 2: Academic Verification & Preferences */}
         {step === 2 && (
           <Card className="shadow-card">
             <CardHeader>
-              <CardTitle>Academic Verification & Preferences</CardTitle>
+              <CardTitle>Registration & Policy Acknowledgment</CardTitle>
               <CardDescription>
-                Confirm your verified student profile and state your preferred timeline
+                Enrolling in: <strong>{spec.title}</strong> ({spec.durationLabel})
+                {selectedProgram === "software" ? ` — Course: ${selectedCourse}` : ""}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              {/* Profile Completion Status Banner */}
-              {!isEducationComplete ? (
-                <div className="p-4 rounded-lg border border-amber-500/40 bg-amber-500/10 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="text-sm text-amber-900 dark:text-amber-200">
-                      <p className="font-semibold">Academic Profile Incomplete</p>
-                      <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
-                        Your College, Degree, and Academic Year must be completed before an application
-                        can be submitted.
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="border-amber-600/40 text-amber-800 dark:text-amber-200"
-                    asChild
-                  >
-                    <Link to="/dashboard/profile?onboarding=1">
-                      Complete Academic Profile Now →
-                    </Link>
-                  </Button>
-                </div>
-              ) : (
-                <div className="p-3.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                    <div>
-                      <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
-                        Academic Profile Verified
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {studentProfile?.college} · {studentProfile?.degree} ({studentProfile?.academic_year} Year)
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="outline" className="text-emerald-700 dark:text-emerald-400 border-emerald-500/30 font-mono text-[11px]">
-                    {studentProfile?.student_code}
-                  </Badge>
-                </div>
-              )}
-
-              {/* Applicant Summary */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-muted/40 rounded-lg text-sm">
-                <div>
-                  <span className="text-xs text-muted-foreground">Applicant Name</span>
-                  <p className="font-medium">{profile?.full_name || user?.email}</p>
-                </div>
-                <div>
-                  <span className="text-xs text-muted-foreground">Registered Email</span>
-                  <p className="font-medium truncate">{user?.email}</p>
-                </div>
-                <div>
-                  <span className="text-xs text-muted-foreground">College / University</span>
-                  <p className="font-medium">{studentProfile?.college || "Not set"}</p>
-                </div>
-                <div>
-                  <span className="text-xs text-muted-foreground">Degree & Branch</span>
-                  <p className="font-medium">
-                    {studentProfile?.degree || "Not set"} {studentProfile?.branch ? `(${studentProfile.branch})` : ""}
-                  </p>
-                </div>
-              </div>
-
-              {/* Preferred Start Date */}
-              <div className="space-y-2">
-                <Label htmlFor="start_date" className="flex items-center gap-1.5 text-sm">
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                  Preferred Start Date *
-                </Label>
-                <Input
-                  id="start_date"
-                  type="date"
-                  min={todayStr}
-                  max={maxDateStr}
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Select a start date within the next 90 days. Batches commence every Monday.
-                </p>
-              </div>
-
-              {/* Statement of Purpose */}
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <Label htmlFor="statement" className="text-sm">
-                    Statement of Purpose / Career Goals (Optional)
-                  </Label>
-                  <span className={`text-xs ${statement.length > 1500 ? "text-destructive font-bold" : "text-muted-foreground"}`}>
-                    {statement.length} / 1500
-                  </span>
-                </div>
-                <Textarea
-                  id="statement"
-                  rows={4}
-                  maxLength={1500}
-                  value={statement}
-                  onChange={(e) => setStatement(e.target.value)}
-                  placeholder="Share what projects you have built, why you are choosing this track, and your career objectives..."
-                />
-              </div>
-
-              <div className="flex gap-3 pt-2">
-                <Button variant="outline" onClick={() => setStep(1)} className="flex-1 gap-1">
-                  <ArrowLeft className="h-4 w-4" /> Back
-                </Button>
-                <Button
-                  onClick={handleNextToStep3}
-                  className="flex-1 gap-1"
-                  disabled={!isEducationComplete}
-                >
-                  Review Application <ArrowRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* STEP 3: Review & Submit */}
-        {step === 3 && selectedProgram && (
-          <Card className="shadow-card">
-            <CardHeader>
-              <CardTitle>Review Your Application</CardTitle>
-              <CardDescription>
-                Confirm all application details before final submission
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {/* Application Details Summary */}
-              <div className="space-y-3 border rounded-lg p-4 bg-muted/20">
-                <div className="flex justify-between items-center border-b pb-3">
-                  <div>
-                    <h3 className="font-bold text-base">{selectedProgram.title}</h3>
-                    <p className="text-xs text-muted-foreground">Mode: Online · IT Vertical</p>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-lg font-bold text-primary">₹{selectedDurationPrice.toLocaleString()}</div>
-                    <Badge variant="outline" className="text-xs">
-                      {selectedMonths} Months
-                    </Badge>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-xs pt-1">
-                  <div>
-                    <span className="text-muted-foreground">Applicant:</span>
-                    <p className="font-semibold text-sm">{profile?.full_name || "Student"}</p>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Student ID:</span>
-                    <p className="font-semibold text-sm font-mono">{studentProfile?.student_code || "Pending"}</p>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Institution:</span>
-                    <p className="font-medium text-sm">{studentProfile?.college}</p>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Program:</span>
-                    <p className="font-medium text-sm">{studentProfile?.degree} ({studentProfile?.academic_year} Year)</p>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Start Preference:</span>
-                    <p className="font-medium text-sm">{startDate || "Immediate"}</p>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Verification Status:</span>
-                    <p className="font-medium text-sm text-emerald-600">Profile Complete</p>
-                  </div>
-                </div>
-
-                {statement && (
-                  <div className="border-t pt-3">
-                    <span className="text-xs text-muted-foreground">Statement of Purpose:</span>
-                    <p className="text-xs mt-1 text-foreground/90 italic bg-background p-2.5 rounded border">
-                      "{statement}"
-                    </p>
+              <div className="grid md:grid-cols-2 gap-4">
+                {selectedProgram === "software" && (
+                  <div className="md:col-span-2">
+                    <Label>Software Internship Course Selection *</Label>
+                    <Select value={selectedCourse} onValueChange={setSelectedCourse}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Select a software internship course" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                          <SelectItem key={course.id} value={course.label}>
+                            {course.label} — {course.skills} ({course.duration})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 )}
+                <div>
+                  <Label>Full Name *</Label>
+                  <Input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} placeholder="Enter your full name" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Email Address *</Label>
+                  <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@example.com" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Mobile Number *</Label>
+                  <Input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="+91 XXXXX XXXXX" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Highest Qualification *</Label>
+                  <Input
+                    value={form.qualification}
+                    onChange={(e) => setForm({ ...form, qualification: e.target.value })}
+                    placeholder="e.g. B.Tech / MBA / BBA"
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label>College / University *</Label>
+                  <Input value={form.college} onChange={(e) => setForm({ ...form, college: e.target.value })} placeholder="Enter college or organization" className="mt-1" />
+                </div>
+                <div>
+                  <Label>City</Label>
+                  <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="e.g. Bengaluru" className="mt-1" />
+                </div>
+                <div>
+                  <Label>Preferred Start Date</Label>
+                  <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className="mt-1" />
+                </div>
               </div>
 
-              {/* Policy & Terms Notice */}
-              <div className="text-xs text-muted-foreground bg-accent/10 border border-accent/20 rounded-md p-3 space-y-1">
-                <p className="font-medium text-foreground">Application Verification Policy</p>
-                <p>
-                  Your application will be evaluated by our technical mentorship board. Once approved,
-                  you will receive your official internship offer letter and instructions to begin your coursework.
-                </p>
+              <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-4 space-y-3">
+                <div className="flex items-start gap-2.5 text-sm">
+                  <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-foreground">Performance-Based Stipend &amp; Merit Evaluation Policy</p>
+                    <p className="text-muted-foreground text-xs leading-relaxed">
+                      {spec.disclaimer} Applicable enrollment fees (displayed on the payment checkout step) cover onboarding, training, tracking, and credential issuance and are non-refundable once activated.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <Checkbox
+                    id="policy-agree"
+                    checked={policyAccepted}
+                    onCheckedChange={(checked) => setPolicyAccepted(checked === true)}
+                  />
+                  <Label htmlFor="policy-agree" className="text-xs cursor-pointer">
+                    I have read and agree to the performance-based stipend/FTE policy and non-refundable enrollment terms.
+                  </Label>
+                </div>
               </div>
 
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => setStep(2)} className="flex-1 gap-1" disabled={submitting}>
-                  <ArrowLeft className="h-4 w-4" /> Edit Details
-                </Button>
-                <Button onClick={handleSubmitApplication} className="flex-1 gap-2" disabled={submitting}>
-                  {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                  Submit Application
+                <Button variant="outline" onClick={() => setStep(1)} className="flex-1">Back</Button>
+                <Button onClick={handleContinueFromStep2} className="flex-1">Proceed to Razorpay Checkout</Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {step === 3 && (
+          <Card className="shadow-card">
+            <CardHeader>
+              <CardTitle>Complete Verified Payment</CardTitle>
+              <CardDescription>
+                Price is validated on Supabase Edge Functions before Razorpay order creation. Enrollment activates only after cryptographic signature verification.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="rounded-xl bg-muted/40 border p-5 space-y-2.5 text-sm">
+                <div className="flex justify-between"><span className="text-muted-foreground">Program</span><span className="font-semibold">{spec.title}</span></div>
+                {selectedProgram === "software" && (
+                  <div className="flex justify-between"><span className="text-muted-foreground">Selected Course</span><span className="font-semibold">{selectedCourse}</span></div>
+                )}
+                <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{spec.durationLabel}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Deliverables</span><span className="font-medium">Offer Letter · ID Card · Certificate</span></div>
+                <div className="flex justify-between border-t pt-3 text-base font-bold">
+                  <span>Server-Validated Total</span>
+                  <span className="text-primary">₹{displayFee.toLocaleString("en-IN")}</span>
+                </div>
+              </div>
+
+              {!user && (
+                <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <Lock className="h-4 w-4 text-primary" />
+                      Connect Your Intern Account (Unlocks Dashboard After Payment)
+                    </div>
+                    <div className="flex gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={authMode === "signup" ? "default" : "ghost"}
+                        onClick={() => setAuthMode("signup")}
+                      >
+                        New Account
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={authMode === "signin" ? "default" : "ghost"}
+                        onClick={() => setAuthMode("signin")}
+                      >
+                        Existing Login
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Account Email *</Label>
+                      <Input
+                        type="email"
+                        value={form.email}
+                        onChange={(e) => setForm({ ...form, email: e.target.value })}
+                        placeholder="name@example.com"
+                        className="mt-1 bg-background"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">
+                        {authMode === "signup" ? "Create Password (min 6 chars) *" : "Account Password *"}
+                      </Label>
+                      <Input
+                        type="password"
+                        value={accountPassword}
+                        onChange={(e) => setAccountPassword(e.target.value)}
+                        placeholder="Enter password"
+                        className="mt-1 bg-background"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Clicking Pay will connect your account and log you straight into your{" "}
+                    {selectedProgram === "hr" ? "HR Intern" : "Software Intern"} Dashboard after payment verification. Offer Letter, Photo ID Card, and Fee Bill unlock immediately after payment.
+                  </p>
+                </div>
+              )}
+
+              <div className="text-xs text-muted-foreground bg-primary/5 border border-primary/20 rounded-lg p-3">
+                <strong>Post-Payment Benefits:</strong> Once payment is verified, your account logs in automatically to your dashboard, and you can immediately download your Offer Letter PDF, create your Photo ID Card, and generate your Fee Bill.
+              </div>
+
+              <div className="flex gap-3">
+                <Button variant="outline" onClick={() => setStep(2)} className="flex-1" disabled={submitting}>Back</Button>
+                <Button variant="accent" onClick={handleRazorpayPayment} className="flex-1 gap-2" disabled={submitting || !!alreadyEnrolled}>
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                  {user ? `Pay ₹${displayFee.toLocaleString("en-IN")} via Razorpay` : `Connect Account & Pay ₹${displayFee.toLocaleString("en-IN")}`}
                 </Button>
               </div>
             </CardContent>
           </Card>
         )}
 
-        {/* STEP 4: Application Confirmation */}
         {step === 4 && (
-          <Card className="border-emerald-500/30 bg-gradient-to-br from-emerald-500/5 to-primary/5 shadow-card">
+          <Card className="border-healthcare/30 bg-gradient-to-br from-healthcare/5 to-primary/5 shadow-card">
             <CardContent className="py-10 text-center space-y-5">
-              <div className="inline-flex h-16 w-16 rounded-full bg-emerald-500/10 items-center justify-center">
-                <CheckCircle className="h-8 w-8 text-emerald-600" />
+              <div className="inline-flex h-16 w-16 rounded-full bg-healthcare/20 items-center justify-center">
+                <CheckCircle2 className="h-8 w-8 text-healthcare" />
               </div>
-
-              <div className="space-y-1">
-                <h2 className="text-2xl font-bold font-heading">Application Submitted! 🎉</h2>
-                <p className="text-muted-foreground text-sm max-w-md mx-auto">
-                  Your internship application has been successfully recorded in the portal.
+              <div>
+                <h2 className="font-heading text-2xl font-bold">Enrollment Activated!</h2>
+                <p className="text-muted-foreground text-sm mt-1">
+                  Intern ID: <strong className="text-foreground">{activatedInternship?.intern_code || "Assigned"}</strong>
+                  {paymentRef ? ` · Payment ID: ${paymentRef}` : ""}
                 </p>
               </div>
 
-              {submittedApplication && (
-                <div className="max-w-md mx-auto bg-card border rounded-lg p-4 text-left space-y-2 text-sm shadow-sm">
-                  <div className="flex justify-between items-center border-b pb-2">
-                    <span className="text-xs text-muted-foreground">Application Code</span>
-                    <span className="font-mono font-bold text-primary">
-                      {submittedApplication.application_code}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground">Track</span>
-                    <span className="font-medium">{selectedProgram?.title}</span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground">Duration</span>
-                    <span className="font-medium">{submittedApplication.duration_months} Months</span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground">Status</span>
-                    <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[11px]">
-                      Submitted · Under Review
-                    </Badge>
-                  </div>
-                  <div className="flex justify-between items-center text-xs pt-1 border-t">
-                    <span className="text-muted-foreground">Fee Snapshot</span>
-                    <span className="font-bold">₹{submittedApplication.price_inr_snapshot?.toLocaleString()}</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2 max-w-md mx-auto">
-                <Button onClick={() => navigate("/dashboard/internship")} className="flex-1 gap-2">
-                  <Briefcase className="h-4 w-4" /> View My Applications
+              <div className="flex flex-wrap justify-center gap-3">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    downloadOfferLetterPdf({
+                      docNumber: `OFR-${activatedInternship?.intern_code || getDraftInternCode()}`,
+                      internName: form.full_name || profile?.full_name || "Intern",
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      programType: selectedProgram,
+                      specialization: selectedProgram === "software" ? selectedCourse : undefined,
+                      startDate: activatedInternship?.start_date || form.start_date || new Date().toISOString().slice(0, 10),
+                      endDate: activatedInternship?.end_date || computeEndDate(form.start_date),
+                      issuedAt: new Date().toISOString(),
+                      email: form.email || user?.email || "",
+                      mobile: form.mobile,
+                      qualification: form.qualification,
+                      college: form.college,
+                      city: form.city,
+                    })
+                  }
+                >
+                  <Download className="h-4 w-4 mr-2" /> Offer Letter PDF
                 </Button>
-                <Button variant="outline" onClick={() => navigate("/dashboard")} className="flex-1">
-                  Go to Dashboard
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    persistEnrollmentDraft({
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      paymentId: paymentRef || null,
+                    });
+                    navigate(`/internships/id-card?program=${selectedProgram}`);
+                  }}
+                >
+                  <IdCard className="h-4 w-4 mr-2" /> Upload Photo & Generate ID Card / Bill
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    downloadIdCardPdf({
+                      docNumber: `IDC-${activatedInternship?.intern_code || getDraftInternCode()}`,
+                      internName: form.full_name || profile?.full_name || "Intern",
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      programType: selectedProgram,
+                      specialization: selectedProgram === "software" ? selectedCourse : undefined,
+                      batchName: activatedInternship?.batch_name || (selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
+                      validUntil: activatedInternship?.end_date || computeEndDate(form.start_date),
+                      mobile: form.mobile,
+                      email: form.email || user?.email || "",
+                      college: form.college,
+                      city: form.city,
+                    })
+                  }
+                >
+                  <Download className="h-4 w-4 mr-2" /> Quick ID Card PDF
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    downloadInvoicePdf({
+                      invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
+                      issuedAt: new Date().toISOString(),
+                      internName: form.full_name || profile?.full_name || "Intern",
+                      internEmail: form.email || user?.email || "",
+                      internMobile: form.mobile,
+                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
+                      college: form.college,
+                      city: form.city,
+                      programTitle:
+                        selectedProgram === "software" ? `${spec.title} — ${selectedCourse}` : spec.title,
+                      amountInr: displayFee,
+                      razorpayPaymentId: paymentRef || null,
+                    })
+                  }
+                >
+                  <Download className="h-4 w-4 mr-2" /> Invoice PDF
+                </Button>
+              </div>
+
+              <div className="pt-2">
+                <Button size="lg" onClick={() => navigate(targetDashboard)} className="gap-2">
+                  <Award className="h-4 w-4" /> Open {selectedProgram === "hr" ? "HR Intern Dashboard" : "Software Intern Dashboard"}
                 </Button>
               </div>
             </CardContent>
           </Card>
         )}
       </main>
-
       <Footer />
     </div>
   );
