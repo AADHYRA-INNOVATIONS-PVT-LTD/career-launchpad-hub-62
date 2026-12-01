@@ -75,49 +75,51 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
   ];
 
   const doctorLinks = [
-  { icon: Home, label: 'Overview Hub', href: '/doctor-dashboard' },
-  { icon: ClipboardCheck, label: 'Patient Queue', href: '/doctor-dashboard/appointments' },
-  { icon: FileText, label: 'E-Prescriptions', href: '/doctor-dashboard/prescriptions' },
-  { icon: Users, label: 'Medical Records Vault', href: '/doctor-dashboard/records' },
-  { icon: User, label: 'Practitioner Profile', href: '/doctor-dashboard/profile' },
-];
+    { icon: Home, label: 'Overview Hub', href: '/doctor-dashboard' },
+    { icon: ClipboardCheck, label: 'Patient Queue', href: '/doctor-dashboard/appointments' },
+    { icon: FileText, label: 'E-Prescriptions', href: '/doctor-dashboard/prescriptions' },
+    { icon: Users, label: 'Medical Records Vault', href: '/doctor-dashboard/records' },
+    { icon: User, label: 'Practitioner Profile', href: '/doctor-dashboard/profile' },
+  ];
 
-  const activeLinks = 
-    role === "freelancer" ? freelancerLinks : 
-    role === "patient" ? patientLinks :
-    role === "doctor" ? doctorLinks : 
-    studentLinks;
-    
+  const activeLinks =
+    role === "freelancer" ? freelancerLinks :
+      role === "patient" ? patientLinks :
+        role === "doctor" ? doctorLinks :
+          studentLinks;
+
   const menuItems = isAdmin ? adminMenuItems : activeLinks;
 
   // 👇 UPDATED: Added patient conditions for UI labels
- const getPortalLabel = () => {
-  if (isAdmin) return 'Admin Panel';
-  
-  switch (role) {
-    case 'freelancer': return 'Freelancer Portal';
-    case 'patient':    return 'Patient Portal';
-    case 'doctor':     return 'Medical Portal';
-    case 'employer':   return 'Employer Portal';
-    default:           return 'Employee Dashboard';
-  }
-};
+  const getPortalLabel = () => {
+    if (isAdmin) return 'Admin Panel';
 
-const getRoleBadgeLabel = () => {
-  if (isAdmin) return 'Administrator';
-  
-  switch (role) {
-    case 'freelancer': return 'Freelancer';
-    case 'patient':    return 'Patient';
-    case 'doctor':     return 'Doctor / Nurse';
-    case 'employer':   return 'Employer';
-     default:           return 'Employee';
-  }
-};
+    switch (role) {
+      case 'freelancer': return 'Freelancer Portal';
+      case 'patient': return 'Patient Portal';
+      case 'doctor': return 'Medical Portal';
+      case 'employer': return 'Employer Portal';
+      case 'student': return 'Student Dashboard';
+      default: return 'Student Dashboard';
+    }
+  };
+
+  const getRoleBadgeLabel = () => {
+    if (isAdmin) return 'Administrator';
+
+    switch (role) {
+      case 'freelancer': return 'Freelancer';
+      case 'patient': return 'Patient';
+      case 'doctor': return 'Doctor / Nurse';
+      case 'employer': return 'Employer';
+      case 'student': return 'Student';
+      default: return 'Student';
+    }
+  };
   const handleLogout = async () => {
     try {
       await signOut();
-      
+
       if (isAdmin) {
         navigate('/admin/login');
       } else if (role === 'freelancer') {

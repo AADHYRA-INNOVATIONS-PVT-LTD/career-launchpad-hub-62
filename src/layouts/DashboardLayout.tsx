@@ -20,7 +20,7 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
     if (!loading) {
       if (!user) {
         // Appends the current layout role context directly to the fallback route
-        navigate(`/auth?role=${role}`); 
+        navigate(`/auth?role=${role}`);
       } else if (isAdmin && !userIsAdmin) {
         navigate('/dashboard');
       }
@@ -52,6 +52,7 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
       case 'employer':
         return 'Employer Workspace';
       case 'student':
+        return 'Student Dashboard';
       default:
         return 'Employee Dashboard';
     }
@@ -74,9 +75,8 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
 
       {/* Mobile Sidebar */}
       <div
-        className={`fixed inset-y-0 left-0 z-50 lg:hidden transform transition-transform duration-300 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 lg:hidden transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
       >
         <DashboardSidebar isAdmin={isAdmin} role={role} />
       </div>
