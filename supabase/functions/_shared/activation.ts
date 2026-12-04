@@ -145,8 +145,8 @@ export async function activateVerifiedOrder(
     throw new Error("Payment order record not found");
   }
 
-  // Idempotency guard: if already completed, return existing state cleanly
-  if (payment.status === "completed") {
+  // Idempotency guard: if already completed/success, return existing state cleanly
+  if (payment.status === "completed" || payment.status === "success") {
     const { data: existingIntern } = await admin
       .from("internships")
       .select("*")
@@ -159,11 +159,11 @@ export async function activateVerifiedOrder(
 
   const nowIso = new Date().toISOString();
 
-  // 1. Mark payment completed
+  // 1. Mark payment verified/success (matches base CHECK constraint: pending | success | failed)
   const { error: updatePayErr } = await admin
     .from("course_payments")
     .update({
-      status: "completed",
+      status: "success",
       razorpay_payment_id: params.razorpayPaymentId,
       razorpay_signature: params.razorpaySignature ?? payment.razorpay_signature,
       payment_method: params.paymentMethod ?? payment.payment_method ?? "razorpay",

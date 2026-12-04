@@ -100,7 +100,7 @@ serve(async (req) => {
           .from("course_payments")
           .update({ status: "failed", webhook_event_id: eventId })
           .eq("razorpay_order_id", orderId)
-          .neq("status", "completed");
+          .not("status", "in", "(success,completed)");
 
         await logAudit(admin, {
           action: "razorpay_payment_failed",
