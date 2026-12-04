@@ -26,6 +26,7 @@ import NotFound from "./pages/NotFound";
 import HRTrainingPage from "./pages/HRTrainingPage";
 import InternshipPage from "./pages/InternshipPage";
 import JobPage from "./pages/JobPage";
+import CareerApplyPage from "./pages/CareerApplyPage";
 import AdminAuth from "./pages/admin/AdminAuth";
 import CertificateVerifyPage from "./pages/CertificateVerifyPage";
 import InternshipEnrollPage from "./pages/InternshipEnrollPage";
@@ -137,6 +138,7 @@ const App = () => (
             <Route path="/internships" element={<InternshipPage />} />
             <Route path="/internships/enroll" element={<InternshipEnrollPage />} />
             <Route path="/career" element={<JobPage />} />
+            <Route path="/career/apply/:roleSlug" element={<ProtectedRoute roles={['student', 'admin']}><CareerApplyPage /></ProtectedRoute>} />
             <Route path="/campus-drive" element={<CampusDrivePage />} />
             <Route path="/student-ambassador" element={<StudentAmbassadorPage />} />
             <Route path="/career/results" element={<AssessmentResultsPage />} />

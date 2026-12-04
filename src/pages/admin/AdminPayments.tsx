@@ -29,7 +29,7 @@ interface Payment {
   razorpay_payment_id: string | null;
   razorpay_order_id: string | null;
   created_at: string;
-  type: 'course' | 'interview';
+  type: 'course' | 'interview' | 'career';
   profile?: {
     full_name: string;
     mobile: string | null;
@@ -74,6 +74,12 @@ const AdminPayments = () => {
         .select('id, user_id, course_id, amount, status, razorpay_payment_id, razorpay_order_id, created_at')
         .order('created_at', { ascending: false });
 
+      // Fetch career fee payments
+      const { data: careerPayments } = await (supabase as any)
+        .from('career_fee_payments')
+        .select('id, user_id, amount_inr, status, razorpay_payment_id, razorpay_order_id, created_at')
+        .order('created_at', { ascending: false });
+
       if (courseError) throw courseError;
       if (interviewError) throw interviewError;
 
@@ -90,7 +96,19 @@ const AdminPayments = () => {
         course: courses?.find((c) => c.id === p.course_id) || undefined,
       }));
 
-      const allPayments = [...formattedCoursePayments, ...formattedInterviewPayments].sort(
+      const formattedCareerPayments: Payment[] = (careerPayments || []).map((p: any) => ({
+        id: p.id,
+        user_id: p.user_id,
+        amount: p.amount_inr,
+        status: p.status,
+        razorpay_payment_id: p.razorpay_payment_id,
+        razorpay_order_id: p.razorpay_order_id,
+        created_at: p.created_at,
+        type: 'career' as const,
+        profile: profiles?.find((pr) => pr.user_id === p.user_id) || undefined,
+      }));
+
+      const allPayments = [...formattedCareerPayments, ...formattedCoursePayments, ...formattedInterviewPayments].sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
 
@@ -111,23 +129,28 @@ const AdminPayments = () => {
     return matchesSearch && matchesType && matchesStatus;
   });
 
+  const isPaidStatus = (s: string) => s === 'completed' || s === 'success' || s === 'paid';
+
   const totalRevenue = payments
-    .filter((p) => p.status === 'completed')
+    .filter((p) => isPaidStatus(p.status))
     .reduce((sum, p) => sum + p.amount, 0);
 
   const courseRevenue = payments
-    .filter((p) => p.status === 'completed' && p.type === 'course')
+    .filter((p) => isPaidStatus(p.status) && p.type === 'course')
     .reduce((sum, p) => sum + p.amount, 0);
 
   const interviewRevenue = payments
-    .filter((p) => p.status === 'completed' && p.type === 'interview')
+    .filter((p) => isPaidStatus(p.status) && (p.type === 'interview' || p.type === 'career'))
     .reduce((sum, p) => sum + p.amount, 0);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'completed':
-        return <Badge className="bg-green-500">Completed</Badge>;
+      case 'success':
+      case 'paid':
+        return <Badge className="bg-green-500">Paid</Badge>;
       case 'pending':
+      case 'created':
         return <Badge variant="outline">Pending</Badge>;
       case 'failed':
         return <Badge variant="destructive">Failed</Badge>;
@@ -214,6 +237,7 @@ const AdminPayments = () => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Types</SelectItem>
+                  <SelectItem value="career">Career Fees</SelectItem>
                   <SelectItem value="course">Course Fees</SelectItem>
                   <SelectItem value="interview">Interview Fees</SelectItem>
                 </SelectContent>
@@ -265,7 +289,11 @@ const AdminPayments = () => {
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="capitalize">
-                            {payment.type === 'course' ? 'Course Fee' : 'Interview Fee'}
+                            {payment.type === 'course'
+                              ? 'Course Fee'
+                              : payment.type === 'career'
+                                ? 'Career Fee'
+                                : 'Interview Fee'}
                           </Badge>
                         </TableCell>
                         <TableCell className="font-medium">

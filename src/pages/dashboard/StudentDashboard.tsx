@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import CareerApplicationsTracker from '@/components/career/CareerApplicationsTracker';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -178,6 +179,9 @@ const DashboardHome = () => {
         {/* <StatCard label="Total Paid" value={`₹${stats.totalPaid}`} note="Successfully cleared" Icon={CreditCard} gradient="from-marketing to-orange-600" /> */}
       </div>
 
+      {/* Career Applications & Assessment Live Tracker */}
+      <CareerApplicationsTracker />
+
       {/* Career Progress Tracker */}
       <Card className="shadow-card overflow-hidden border-0 bg-gradient-to-br from-card to-muted/30">
         <CardHeader>
@@ -247,9 +251,9 @@ const DashboardHome = () => {
                   2
                 </div>
                 <div>
-                  <h4 className="font-medium">Pay Evaluation Fee (₹499)</h4>
+                  <h4 className="font-medium">Complete Career Assessment</h4>
                   <p className="text-sm text-muted-foreground">
-                    Complete the entrance test to unlock course enrollment
+                    Register, clear MCQ/Coding &amp; HR rounds, then finalize at Step 6
                   </p>
                 </div>
               </div>

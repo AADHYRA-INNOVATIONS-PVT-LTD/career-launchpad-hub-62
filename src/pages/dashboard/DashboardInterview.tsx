@@ -23,6 +23,7 @@ import {
   Mail,
 } from 'lucide-react';
 import PaymentModal from '@/components/shared/PaymentModal';
+import CareerApplicationsTracker from '@/components/career/CareerApplicationsTracker';
 
 interface Category {
   id: string;
@@ -196,9 +197,11 @@ const DashboardInterview = () => {
       <div>
         <h2 className="text-2xl font-heading font-bold">Interview / Entrance Test</h2>
         <p className="text-muted-foreground">
-          Complete the AI-powered interview to unlock course enrollment
+          Track your Career Assessment pipeline or complete course entrance tests
         </p>
       </div>
+
+      <CareerApplicationsTracker />
 
       {!selectedCategory ? (
         <>

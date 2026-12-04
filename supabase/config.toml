@@ -18,3 +18,24 @@ verify_jwt = false
 [functions.ai-text-assist]
 verify_jwt = false
 
+[functions.razorpay-webhook]
+verify_jwt = false
+
+[functions.career-start-round]
+verify_jwt = false
+
+[functions.career-submit-mcq]
+verify_jwt = false
+
+[functions.career-run-code]
+verify_jwt = false
+
+[functions.career-terminate-attempt]
+verify_jwt = false
+
+[functions.create-razorpay-order]
+verify_jwt = false
+
+[functions.verify-razorpay-payment]
+verify_jwt = false
+

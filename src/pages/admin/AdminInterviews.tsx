@@ -26,6 +26,8 @@ import {
 } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
 import { Search, Eye, Video, Loader2, ClipboardCheck } from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import AdminCareerPipelineTab from '@/components/admin/AdminCareerPipelineTab';
 import { format } from 'date-fns';
 
 interface InterviewAttempt {
@@ -135,9 +137,20 @@ const AdminInterviews = () => {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-heading font-bold">Interview Management</h2>
-        <p className="text-muted-foreground">Review interview recordings and results</p>
+        <p className="text-muted-foreground">Review 6-step career applications, proctoring logs, HR schedules, and legacy interviews</p>
       </div>
 
+      <Tabs defaultValue="career" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="career">6-Step Career Pipeline</TabsTrigger>
+          <TabsTrigger value="legacy">Course Entrance Interviews</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="career">
+          <AdminCareerPipelineTab />
+        </TabsContent>
+
+        <TabsContent value="legacy">
       <Card className="shadow-card">
         <CardHeader>
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -263,6 +276,8 @@ const AdminInterviews = () => {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+      </Tabs>
 
       {/* Interview Details Dialog */}
       <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>

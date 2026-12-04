@@ -1,12 +1,12 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useCareerApplications } from "@/hooks/useCareerApplications";
+import { CAREER_STATUS_LABELS } from "@/types/career";
 import {
   CheckCircle2,
-  XCircle,
   Clock,
   ArrowRight,
   Award,
@@ -19,16 +19,14 @@ import {
   Star,
   Mail,
   Phone,
-  MessageCircle,
   Sparkles,
   Building2,
   Target,
   FileText,
   PlayCircle,
+  Loader2,
+  ShieldAlert,
 } from "lucide-react";
-
-// This page shows assessment results and next steps
-// In production, status would come from Supabase based on user's interview record
 
 type AssessmentStatus = "shortlisted" | "waiting" | "not_selected";
 
@@ -42,14 +40,29 @@ const internshipBenefits = [
 ];
 
 const AssessmentResultsPage = () => {
-  // In production, this would be fetched from Supabase interview_attempts table
-  const [status] = useState<AssessmentStatus>("waiting");
+  const { applications, loading } = useCareerApplications();
+  const latestApp = applications[0] || null;
+
+  const status: AssessmentStatus = latestApp
+    ? latestApp.overall_status === "shortlisted" || latestApp.overall_status === "paid"
+      ? "shortlisted"
+      : latestApp.overall_status === "rejected" ||
+          latestApp.overall_status === "disqualified" ||
+          latestApp.overall_status.includes("failed")
+        ? "not_selected"
+        : "waiting"
+    : "waiting";
+
+  const stepDone = (stepNum: number) => {
+    if (!latestApp) return false;
+    if (latestApp.payment_status === "paid") return true;
+    return latestApp.current_step > stepNum;
+  };
 
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
       <main>
-        {/* Hero */}
         <section className="gradient-hero text-primary-foreground py-12 lg:py-16">
           <div className="container">
             <div className="max-w-3xl mx-auto text-center">
@@ -60,99 +73,77 @@ const AssessmentResultsPage = () => {
                 Your Career Assessment Status
               </h1>
               <p className="text-lg text-primary-foreground/80">
-                Track your interview progress and discover next steps
+                {latestApp
+                  ? `${latestApp.career_roles?.title || "Career Role"} (${latestApp.application_code}) — ${CAREER_STATUS_LABELS[latestApp.overall_status] || latestApp.overall_status}`
+                  : "Track your interview progress and discover next steps"}
               </p>
             </div>
           </div>
         </section>
 
-        {/* Assessment Pipeline */}
         <section className="py-10 border-b bg-card">
           <div className="container">
-            <div className="max-w-4xl mx-auto">
-              <h2 className="font-heading text-xl font-bold text-foreground mb-6 text-center">
-                Assessment Pipeline
-              </h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-                {[
-                  { label: "Applied", status: "done" },
-                  { label: "Interview Assessment", status: "done" },
-                  { label: "Round 1 — Technical", status: "done" },
-                  { label: "Round 2 — Programming", status: "done" },
-                  { label: "Round 3 — HR", status: "done" },
-                  { label: "Assessment Completed", status: "done" },
-                  { label: "Result Processing", status: status === "waiting" ? "current" : "done" },
-                ].map((step, idx) => (
-                  <div key={step.label} className="text-center">
-                    <div
-                      className={`h-10 w-10 rounded-full mx-auto mb-2 flex items-center justify-center text-sm font-bold ${
-                        step.status === "done"
-                          ? "bg-green-500 text-white"
-                          : step.status === "current"
-                          ? "bg-primary text-primary-foreground animate-pulse"
-                          : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {step.status === "done" ? (
-                        <CheckCircle2 className="h-5 w-5" />
-                      ) : (
-                        idx + 1
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground font-medium">{step.label}</p>
-                  </div>
-                ))}
+            {loading ? (
+              <div className="flex justify-center py-6">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
               </div>
-            </div>
+            ) : (
+              <div className="max-w-4xl mx-auto">
+                <h2 className="font-heading text-xl font-bold text-foreground mb-6 text-center">
+                  6-Step Assessment Pipeline
+                </h2>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                  {[
+                    { label: "1. Select Role", done: true },
+                    { label: "2. Registration", done: Boolean(latestApp) },
+                    { label: "3. MCQ Round", done: stepDone(3) },
+                    {
+                      label: latestApp?.career_roles?.requires_coding === false ? "4. Coding (Skipped)" : "4. Coding Round",
+                      done: stepDone(4) || latestApp?.career_roles?.requires_coding === false,
+                    },
+                    { label: "5. HR Interview", done: stepDone(5) },
+                    { label: "6. Evaluation Fee", done: latestApp?.payment_status === "paid" },
+                  ].map((step, idx) => (
+                    <div key={step.label} className="text-center">
+                      <div
+                        className={`h-10 w-10 rounded-full mx-auto mb-2 flex items-center justify-center text-sm font-bold ${
+                          step.done
+                            ? "bg-green-500 text-white"
+                            : latestApp && latestApp.current_step === idx + 1
+                              ? "bg-primary text-primary-foreground animate-pulse"
+                              : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {step.done ? <CheckCircle2 className="h-5 w-5" /> : idx + 1}
+                      </div>
+                      <p className="text-xs text-muted-foreground font-medium">{step.label}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Status-specific content */}
         <section className="py-12 lg:py-16">
           <div className="container">
             <div className="max-w-4xl mx-auto">
-              {/* Shortlisted */}
               {status === "shortlisted" && (
                 <div className="space-y-8">
-                  <div className="bg-green-50 border-2 border-green-200 rounded-2xl p-8 text-center">
+                  <div className="bg-green-50 dark:bg-green-950/30 border-2 border-green-200 dark:border-green-800 rounded-2xl p-8 text-center">
                     <div className="h-20 w-20 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
                       <CheckCircle2 className="h-10 w-10 text-green-600" />
                     </div>
-                    <h2 className="font-heading text-3xl font-bold text-green-800 mb-3">
-                      🎉 Congratulations! You've Been Shortlisted!
+                    <h2 className="font-heading text-3xl font-bold text-green-800 dark:text-green-200 mb-3">
+                      Application &amp; Evaluation Complete!
                     </h2>
-                    <p className="text-green-700 text-lg mb-6 max-w-xl mx-auto">
-                      You have successfully cleared all interview rounds. Our recruitment team will contact you within 48 hours.
+                    <p className="text-green-700 dark:text-green-300 text-lg mb-6 max-w-xl mx-auto">
+                      Your assessments and evaluation fee are verified. Our HR team will confirm your final schedule shortly.
                     </p>
                     <Badge className="bg-green-100 text-green-800 border-green-300 text-sm px-4 py-1.5">
                       <Mail className="h-4 w-4 mr-2" />
-                      Congratulations email has been sent to your registered email
+                      Application {latestApp?.application_code} is synced with your dashboard
                     </Badge>
-                  </div>
-
-                  {/* Next Steps */}
-                  <div className="bg-card rounded-2xl border shadow-card p-8">
-                    <h3 className="font-heading text-2xl font-bold text-foreground mb-6">
-                      📋 What Happens Next?
-                    </h3>
-                    <div className="space-y-4">
-                      {[
-                        { step: 1, title: "Recruitment Team Contact", desc: "Our HR team will reach out via phone/email within 48 hours to discuss your role and joining details." },
-                        { step: 2, title: "Offer Letter", desc: "Upon confirmation, you'll receive a digital offer letter with salary details, joining date, and location." },
-                        { step: 3, title: "Document Verification", desc: "Submit your educational certificates, ID proof, and other required documents for verification." },
-                        { step: 4, title: "Onboarding", desc: "Complete the onboarding process, receive your company credentials, and start your journey with AADHYRA!" },
-                      ].map((item) => (
-                        <div key={item.step} className="flex items-start gap-4 bg-muted/30 rounded-xl p-4 border">
-                          <div className="h-8 w-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm flex-shrink-0">
-                            {item.step}
-                          </div>
-                          <div>
-                            <h4 className="font-semibold text-foreground">{item.title}</h4>
-                            <p className="text-sm text-muted-foreground">{item.desc}</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
                   </div>
 
                   <div className="flex flex-wrap gap-4 justify-center">
@@ -170,39 +161,48 @@ const AssessmentResultsPage = () => {
                 </div>
               )}
 
-              {/* Waiting / Not Selected — Show Internship Recommendations */}
               {(status === "waiting" || status === "not_selected") && (
                 <div className="space-y-8">
                   {status === "not_selected" && (
-                    <div className="bg-amber-50 border-2 border-amber-200 rounded-2xl p-8 text-center">
+                    <div className="bg-amber-50 dark:bg-amber-950/30 border-2 border-amber-200 dark:border-amber-800 rounded-2xl p-8 text-center">
                       <div className="h-16 w-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
-                        <Clock className="h-8 w-8 text-amber-600" />
+                        <ShieldAlert className="h-8 w-8 text-amber-600" />
                       </div>
-                      <h2 className="font-heading text-2xl font-bold text-amber-800 mb-3">
-                        Thank You for Completing the Assessment
+                      <h2 className="font-heading text-2xl font-bold text-amber-800 dark:text-amber-200 mb-3">
+                        {latestApp?.overall_status === "disqualified"
+                          ? "Assessment Terminated"
+                          : "Assessment Not Cleared"}
                       </h2>
-                      <p className="text-amber-700 max-w-xl mx-auto">
-                        While you weren't selected for this position, we encourage you to explore our internship programs to build your skills and try again.
+                      <p className="text-amber-700 dark:text-amber-300 max-w-xl mx-auto">
+                        {latestApp?.disqualification_reason
+                          ? `Terminated due to: ${latestApp.disqualification_reason.replace(/_/g, " ")}.`
+                          : "Explore our internship and training programs to strengthen your skills."}
                       </p>
                     </div>
                   )}
 
                   {status === "waiting" && (
-                    <div className="bg-blue-50 border-2 border-blue-200 rounded-2xl p-8 text-center">
+                    <div className="bg-blue-50 dark:bg-blue-950/30 border-2 border-blue-200 dark:border-blue-800 rounded-2xl p-8 text-center">
                       <div className="h-16 w-16 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-4">
                         <Clock className="h-8 w-8 text-blue-600 animate-pulse" />
                       </div>
-                      <h2 className="font-heading text-2xl font-bold text-blue-800 mb-3">
-                        Your Results Are Being Processed
+                      <h2 className="font-heading text-2xl font-bold text-blue-800 dark:text-blue-200 mb-3">
+                        {latestApp ? "Continue Your Assessment Pipeline" : "No Active Career Application"}
                       </h2>
-                      <p className="text-blue-700 max-w-xl mx-auto">
-                        Our team is reviewing your assessment. Results will be available within 48 hours.
-                        You'll receive an email notification once your results are ready.
+                      <p className="text-blue-700 dark:text-blue-300 max-w-xl mx-auto mb-4">
+                        {latestApp
+                          ? `You are currently on Step ${latestApp.current_step} of 6.`
+                          : "Visit the Careers page to choose a role and start your 6-step evaluation."}
                       </p>
+                      <Link to={latestApp?.career_roles?.slug ? `/career/apply/${latestApp.career_roles.slug}` : "/career"}>
+                        <Button className="gap-2">
+                          {latestApp ? `Continue Step ${latestApp.current_step}` : "Browse Careers"}
+                          <ArrowRight className="h-4 w-4" />
+                        </Button>
+                      </Link>
                     </div>
                   )}
 
-                  {/* Internship Recommendations */}
                   <div>
                     <div className="text-center mb-8">
                       <Badge variant="outline" className="mb-3 text-primary border-primary/30 bg-primary/5">
@@ -210,11 +210,8 @@ const AssessmentResultsPage = () => {
                         Recommended for You
                       </Badge>
                       <h2 className="font-heading text-3xl font-bold text-foreground mb-3">
-                        While You Wait — Explore Internships
+                        Explore Industry Internships
                       </h2>
-                      <p className="text-muted-foreground max-w-xl mx-auto">
-                        Build your skills with our industry-recognized internship programs and increase your chances of selection.
-                      </p>
                     </div>
 
                     <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
@@ -236,7 +233,6 @@ const AssessmentResultsPage = () => {
                     </div>
                   </div>
 
-                  {/* Action Buttons */}
                   <div className="bg-card rounded-2xl border shadow-card p-8">
                     <h3 className="font-heading text-xl font-bold text-foreground mb-6 text-center">
                       Take the Next Step
@@ -248,10 +244,10 @@ const AssessmentResultsPage = () => {
                           <span>Join Internship</span>
                         </Button>
                       </Link>
-                      <Link to="/apply" className="block">
+                      <Link to="/career" className="block">
                         <Button variant="default" size="lg" className="w-full gap-2 h-auto py-4 flex-col">
                           <Zap className="h-6 w-6" />
-                          <span>Immediate Joiner</span>
+                          <span>Browse Jobs</span>
                         </Button>
                       </Link>
                       <Link to="/contact" className="block">
@@ -265,7 +261,6 @@ const AssessmentResultsPage = () => {
                         size="lg"
                         className="w-full gap-2 h-auto py-4 flex-col"
                         onClick={() => {
-                          // Trigger chatbot open
                           const chatBtn = document.querySelector('[aria-label="Open AI Assistant"]') as HTMLButtonElement;
                           if (chatBtn) chatBtn.click();
                         }}
@@ -276,7 +271,6 @@ const AssessmentResultsPage = () => {
                     </div>
                   </div>
 
-                  {/* Additional CTAs */}
                   <div className="flex flex-wrap gap-4 justify-center">
                     <Link to="/courses">
                       <Button variant="outline" size="lg" className="gap-2">
