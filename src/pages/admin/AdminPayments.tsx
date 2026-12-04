@@ -21,10 +21,12 @@ interface Payment {
   razorpay_payment_id: string | null;
   razorpay_order_id: string | null;
   created_at: string;
-  type: "course" | "interview";
+  type: "course" | "interview" | "career";
   profile?: { full_name: string; mobile: string | null };
   course?: { title: string };
 }
+
+const isPaidStatus = (s: string) => s === "completed" || s === "success" || s === "paid";
 
 const AdminPayments = () => {
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -40,14 +42,30 @@ const AdminPayments = () => {
 
   const fetchPayments = async () => {
     try {
-      const [{ data: profiles }, { data: courses }, { data: coursePayments }, { data: interviewPayments }, { data: invRows }] =
-        await Promise.all([
-          supabase.from("profiles").select("user_id, full_name, mobile"),
-          supabase.from("courses").select("id, title"),
-          supabase.from("course_payments").select("id, user_id, amount, status, razorpay_payment_id, razorpay_order_id, created_at").order("created_at", { ascending: false }),
-          supabase.from("interview_fee_payments").select("id, user_id, course_id, amount, status, razorpay_payment_id, razorpay_order_id, created_at").order("created_at", { ascending: false }),
-          untypedSupabase.from("invoices").select("*").order("issued_at", { ascending: false }),
-        ]);
+      const [
+        { data: profiles },
+        { data: courses },
+        { data: coursePayments },
+        { data: interviewPayments },
+        { data: careerPayments },
+        { data: invRows },
+      ] = await Promise.all([
+        supabase.from("profiles").select("user_id, full_name, mobile"),
+        supabase.from("courses").select("id, title"),
+        supabase
+          .from("course_payments")
+          .select("id, user_id, amount, status, razorpay_payment_id, razorpay_order_id, created_at")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("interview_fee_payments")
+          .select("id, user_id, course_id, amount, status, razorpay_payment_id, razorpay_order_id, created_at")
+          .order("created_at", { ascending: false }),
+        (supabase as any)
+          .from("career_fee_payments")
+          .select("id, user_id, amount_inr, status, razorpay_payment_id, razorpay_order_id, created_at")
+          .order("created_at", { ascending: false }),
+        untypedSupabase.from("invoices").select("*").order("issued_at", { ascending: false }),
+      ]);
 
       const formattedCoursePayments: Payment[] = (coursePayments || []).map((p) => ({
         ...p,
@@ -62,9 +80,23 @@ const AdminPayments = () => {
         course: courses?.find((c) => c.id === p.course_id) || undefined,
       }));
 
-      const allPayments = [...formattedCoursePayments, ...formattedInterviewPayments].sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-      );
+      const formattedCareerPayments: Payment[] = (careerPayments || []).map((p: any) => ({
+        id: p.id,
+        user_id: p.user_id,
+        amount: p.amount_inr,
+        status: p.status,
+        razorpay_payment_id: p.razorpay_payment_id,
+        razorpay_order_id: p.razorpay_order_id,
+        created_at: p.created_at,
+        type: "career" as const,
+        profile: profiles?.find((pr) => pr.user_id === p.user_id) || undefined,
+      }));
+
+      const allPayments = [
+        ...formattedCareerPayments,
+        ...formattedCoursePayments,
+        ...formattedInterviewPayments,
+      ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
       setPayments(allPayments);
       setInvoices((invRows || []) as InvoiceRecord[]);
@@ -81,20 +113,28 @@ const AdminPayments = () => {
       payment.razorpay_payment_id?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       payment.razorpay_order_id?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesType = typeFilter === "all" || payment.type === typeFilter;
-    const matchesStatus = statusFilter === "all" || payment.status === statusFilter;
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "completed" ? isPaidStatus(payment.status) : payment.status === statusFilter);
     return matchesSearch && matchesType && matchesStatus;
   });
 
-  const totalRevenue = payments.filter((p) => p.status === "completed").reduce((sum, p) => sum + p.amount, 0);
-  const courseRevenue = payments.filter((p) => p.status === "completed" && p.type === "course").reduce((sum, p) => sum + p.amount, 0);
-  const interviewRevenue = payments.filter((p) => p.status === "completed" && p.type === "interview").reduce((sum, p) => sum + p.amount, 0);
+  const totalRevenue = payments.filter((p) => isPaidStatus(p.status)).reduce((sum, p) => sum + p.amount, 0);
+  const courseRevenue = payments
+    .filter((p) => isPaidStatus(p.status) && p.type === "course")
+    .reduce((sum, p) => sum + p.amount, 0);
+  const interviewRevenue = payments
+    .filter((p) => isPaidStatus(p.status) && (p.type === "interview" || p.type === "career"))
+    .reduce((sum, p) => sum + p.amount, 0);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "completed":
+      case "success":
       case "paid":
-        return <Badge className="bg-green-500 text-white capitalize">{status}</Badge>;
+        return <Badge className="bg-green-500 text-white capitalize">Paid</Badge>;
       case "pending":
+      case "created":
         return <Badge variant="outline">Pending</Badge>;
       case "failed":
         return <Badge variant="destructive">Failed</Badge>;
@@ -106,7 +146,7 @@ const AdminPayments = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-heading font-bold">Payment & Invoice Management</h2>
+        <h2 className="text-2xl font-heading font-bold">Payment &amp; Invoice Management</h2>
         <p className="text-muted-foreground">Track Razorpay transactions and download official fee invoices</p>
       </div>
 
@@ -124,23 +164,23 @@ const AdminPayments = () => {
 
         <Card className="shadow-card">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Enrollments & Courses</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Enrollments &amp; Courses</CardTitle>
             <div className="p-2 rounded-lg bg-blue-500/10"><CreditCard className="h-5 w-5 text-blue-500" /></div>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">₹{courseRevenue.toLocaleString("en-IN")}</div>
-            <p className="text-xs text-muted-foreground">HR (₹299), Software (₹4,999) & Courses</p>
+            <p className="text-xs text-muted-foreground">HR (₹299), Software (₹4,999) &amp; Courses</p>
           </CardContent>
         </Card>
 
         <Card className="shadow-card">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Invoices Issued</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Invoices &amp; Assessments</CardTitle>
             <div className="p-2 rounded-lg bg-purple-500/10"><TrendingUp className="h-5 w-5 text-purple-500" /></div>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{invoices.length}</div>
-            <p className="text-xs text-muted-foreground">Interview fees: ₹{interviewRevenue.toLocaleString("en-IN")}</p>
+            <p className="text-xs text-muted-foreground">Career &amp; Interview fees: ₹{interviewRevenue.toLocaleString("en-IN")}</p>
           </CardContent>
         </Card>
       </div>
@@ -165,6 +205,7 @@ const AdminPayments = () => {
                     <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="Type" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All Types</SelectItem>
+                      <SelectItem value="career">Career Fees</SelectItem>
                       <SelectItem value="course">Enrollments</SelectItem>
                       <SelectItem value="interview">Interview Fees</SelectItem>
                     </SelectContent>
@@ -173,7 +214,7 @@ const AdminPayments = () => {
                     <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="Status" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All Status</SelectItem>
-                      <SelectItem value="completed">Completed</SelectItem>
+                      <SelectItem value="completed">Paid / Completed</SelectItem>
                       <SelectItem value="pending">Pending</SelectItem>
                       <SelectItem value="failed">Failed</SelectItem>
                     </SelectContent>
@@ -204,7 +245,15 @@ const AdminPayments = () => {
                         filteredPayments.map((payment) => (
                           <TableRow key={`${payment.type}-${payment.id}`}>
                             <TableCell className="font-medium">{payment.profile?.full_name || "Unknown"}</TableCell>
-                            <TableCell><Badge variant="outline">{payment.type === "course" ? "Enrollment" : "Interview Fee"}</Badge></TableCell>
+                            <TableCell>
+                              <Badge variant="outline">
+                                {payment.type === "career"
+                                  ? "Career Fee"
+                                  : payment.type === "course"
+                                    ? "Enrollment"
+                                    : "Interview Fee"}
+                              </Badge>
+                            </TableCell>
                             <TableCell className="font-medium">₹{payment.amount.toLocaleString("en-IN")}</TableCell>
                             <TableCell className="text-xs font-mono">
                               <div>{payment.razorpay_payment_id || "-"}</div>
