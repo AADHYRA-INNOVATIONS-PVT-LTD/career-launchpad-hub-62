@@ -1,12 +1,14 @@
-import { useState } from 'react';
-import Navbar from '@/components/layout/Navbar';
-import Footer from '@/components/layout/Footer';
-import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Shield, Search, CheckCircle, XCircle, Loader2, Award, QrCode, GraduationCap, Star } from 'lucide-react';
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import Navbar from "@/components/layout/Navbar";
+import Footer from "@/components/layout/Footer";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Shield, Search, CheckCircle, XCircle, Loader2, Award, QrCode, GraduationCap, Star, Download } from "lucide-react";
+import { downloadCertificatePdf } from "@/lib/pdfGenerators";
 
 interface VerifiedCert {
   certificate_id: string;
@@ -18,14 +20,17 @@ interface VerifiedCert {
 }
 
 const CertificateVerifyPage = () => {
-  const [certId, setCertId] = useState('');
+  const [searchParams] = useSearchParams();
+  const initialId = searchParams.get("id") || "";
+  const [certId, setCertId] = useState(initialId);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<VerifiedCert | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [searched, setSearched] = useState(false);
 
-  const handleVerify = async () => {
-    if (!certId.trim()) return;
+  const runVerification = async (idToVerify: string) => {
+    const trimmed = idToVerify.trim();
+    if (!trimmed) return;
     setLoading(true);
     setNotFound(false);
     setResult(null);
@@ -33,21 +38,19 @@ const CertificateVerifyPage = () => {
 
     try {
       const { data, error } = await supabase
-        .from('certificates')
-        .select('certificate_id, certificate_type, issue_date, verified, course_id, user_id')
-        .eq('certificate_id', certId.trim())
+        .from("certificates")
+        .select("certificate_id, certificate_type, issue_date, verified, course_id, user_id")
+        .eq("certificate_id", trimmed)
         .maybeSingle();
 
       if (error || !data) {
         setNotFound(true);
-        setLoading(false);
         return;
       }
 
-      // Fetch course title and holder name
       const [courseRes, profileRes] = await Promise.all([
-        supabase.from('courses').select('title').eq('id', data.course_id).maybeSingle(),
-        supabase.from('profiles').select('full_name').eq('user_id', data.user_id).maybeSingle(),
+        supabase.from("courses").select("title").eq("id", data.course_id).maybeSingle(),
+        supabase.from("profiles").select("full_name").eq("user_id", data.user_id).maybeSingle(),
       ]);
 
       setResult({
@@ -55,8 +58,8 @@ const CertificateVerifyPage = () => {
         certificate_type: data.certificate_type,
         issue_date: data.issue_date,
         verified: data.verified ?? false,
-        course_title: courseRes.data?.title || 'Course',
-        holder_name: profileRes.data?.full_name || 'Student',
+        course_title: courseRes.data?.title || "Aadhyra Program",
+        holder_name: profileRes.data?.full_name || "Verified Participant",
       });
     } catch {
       setNotFound(true);
@@ -65,11 +68,20 @@ const CertificateVerifyPage = () => {
     }
   };
 
+  useEffect(() => {
+    if (initialId) {
+      void runVerification(initialId);
+    }
+  }, [initialId]);
+
   const getTypeName = (type: string) => {
     switch (type) {
-      case 'completion': return 'Course Completion';
-      case 'internship': return 'Internship Completion';
-      default: return 'Certificate of Excellence';
+      case "completion":
+        return "Course Completion";
+      case "internship":
+        return "Internship Completion";
+      default:
+        return "Certificate of Excellence";
     }
   };
 
@@ -84,77 +96,73 @@ const CertificateVerifyPage = () => {
                 <Shield className="h-8 w-8" />
               </div>
               <h1 className="font-heading text-3xl md:text-4xl font-bold mb-3">Certificate Verification</h1>
-              <p className="text-primary-foreground/80">Verify the authenticity of Aadhyra Innovations certificates using the Certificate ID or QR code</p>
+              <p className="text-primary-foreground/80">
+                Verify the authenticity of Aadhyra Innovations certificates using the Certificate ID or QR link
+              </p>
             </div>
           </div>
         </section>
 
         <section className="py-12">
           <div className="container max-w-2xl">
-            {/* Search Box */}
             <Card className="shadow-card mb-8">
               <CardContent className="pt-6">
                 <div className="flex gap-3">
                   <Input
-                    placeholder="Enter Certificate ID (e.g., SN-2026-XXXXX)"
+                    placeholder="Enter Certificate ID (e.g., ADH-CERT-2026-XXXXX)"
                     value={certId}
                     onChange={(e) => setCertId(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleVerify()}
+                    onKeyDown={(e) => e.key === "Enter" && runVerification(certId)}
                     className="flex-1"
                   />
-                  <Button onClick={handleVerify} disabled={loading || !certId.trim()}>
+                  <Button onClick={() => runVerification(certId)} disabled={loading || !certId.trim()}>
                     {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Search className="h-4 w-4 mr-2" /> Verify</>}
                   </Button>
                 </div>
               </CardContent>
             </Card>
 
-            {/* Result */}
             {searched && !loading && (
               <>
                 {result ? (
                   <Card className="shadow-card overflow-hidden">
-                    <div className={`p-6 text-center ${result.verified ? 'bg-gradient-to-r from-primary/10 to-primary/5' : 'bg-gradient-to-r from-accent/10 to-accent/5'}`}>
+                    <div className={`p-6 text-center ${result.verified ? "bg-gradient-to-r from-primary/10 to-primary/5" : "bg-gradient-to-r from-accent/10 to-accent/5"}`}>
                       {result.verified ? (
                         <div className="flex flex-col items-center gap-2">
                           <div className="h-16 w-16 rounded-full bg-primary/20 flex items-center justify-center">
                             <CheckCircle className="h-8 w-8 text-primary" />
                           </div>
-                          <Badge className="bg-primary/10 text-primary border-primary/20 text-sm">✅ Verified Certificate</Badge>
+                          <Badge className="bg-primary/10 text-primary border-primary/20 text-sm">Verified Certificate</Badge>
                         </div>
                       ) : (
                         <div className="flex flex-col items-center gap-2">
                           <div className="h-16 w-16 rounded-full bg-accent/20 flex items-center justify-center">
                             <Award className="h-8 w-8 text-accent" />
                           </div>
-                          <Badge variant="outline" className="text-accent border-accent/30 text-sm">⏳ Verification Pending</Badge>
+                          <Badge variant="outline" className="text-accent border-accent/30 text-sm">Verification Pending</Badge>
                         </div>
                       )}
                     </div>
 
-                    {/* Certificate Preview */}
-                    <div className="p-6">
+                    <div className="p-6 space-y-4">
                       <div className="border-4 border-double border-primary/20 rounded-lg p-6 bg-gradient-to-br from-card to-primary/5 relative">
-                        <div className="absolute top-2 left-2 w-6 h-6 border-t-2 border-l-2 border-primary/30 rounded-tl-lg" />
-                        <div className="absolute top-2 right-2 w-6 h-6 border-t-2 border-r-2 border-primary/30 rounded-tr-lg" />
-                        <div className="absolute bottom-2 left-2 w-6 h-6 border-b-2 border-l-2 border-primary/30 rounded-bl-lg" />
-                        <div className="absolute bottom-2 right-2 w-6 h-6 border-b-2 border-r-2 border-primary/30 rounded-br-lg" />
-
                         <div className="text-center space-y-3">
                           <div className="flex justify-center gap-1">
                             {[...Array(3)].map((_, i) => <Star key={i} className="h-4 w-4 text-accent fill-accent" />)}
                           </div>
-                          <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Aadhyra Innovations Academy</p>
+                          <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">AADHYRA TECH VANTA PRIVATE LIMITED</p>
                           <h2 className="text-xl font-heading font-bold text-foreground">{getTypeName(result.certificate_type)}</h2>
                           <div className="py-2">
                             <p className="text-sm text-muted-foreground">Awarded to</p>
                             <p className="text-xl font-bold text-primary">{result.holder_name}</p>
                           </div>
-                          <p className="text-sm text-muted-foreground">for successfully completing <span className="font-medium text-foreground">{result.course_title}</span></p>
+                          <p className="text-sm text-muted-foreground">
+                            for successfully completing <span className="font-medium text-foreground">{result.course_title}</span>
+                          </p>
                           <div className="flex justify-center gap-6 pt-3">
                             <div className="text-center">
                               <div className="h-px w-24 bg-border mb-1" />
-                              <p className="text-xs text-muted-foreground">Date: {new Date(result.issue_date).toLocaleDateString('en-IN')}</p>
+                              <p className="text-xs text-muted-foreground">Date: {new Date(result.issue_date).toLocaleDateString("en-IN")}</p>
                             </div>
                             <div className="bg-muted p-1.5 rounded"><QrCode className="h-8 w-8 text-muted-foreground" /></div>
                             <div className="text-center">
@@ -165,6 +173,26 @@ const CertificateVerifyPage = () => {
                           <p className="text-[10px] text-muted-foreground pt-2">Certificate ID: {result.certificate_id}</p>
                         </div>
                       </div>
+
+                      {result.verified && (
+                        <div className="flex justify-end">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              downloadCertificatePdf({
+                                certificateId: result.certificate_id,
+                                holderName: result.holder_name,
+                                programTitle: result.course_title,
+                                issueDate: result.issue_date,
+                                certificateType: result.certificate_type,
+                              })
+                            }
+                          >
+                            <Download className="h-4 w-4 mr-2" /> Download Verified PDF
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   </Card>
                 ) : notFound ? (
@@ -175,7 +203,7 @@ const CertificateVerifyPage = () => {
                       </div>
                       <h3 className="text-lg font-semibold mb-2">Certificate Not Found</h3>
                       <p className="text-muted-foreground text-sm max-w-md mx-auto">
-                        No certificate found with ID "<span className="font-mono font-medium">{certId}</span>". Please check the ID and try again.
+                        No certificate found with ID &quot;<span className="font-mono font-medium">{certId}</span>&quot;. Please check the ID and try again.
                       </p>
                     </CardContent>
                   </Card>
@@ -183,7 +211,6 @@ const CertificateVerifyPage = () => {
               </>
             )}
 
-            {/* Info */}
             <Card className="mt-8 border-dashed border-primary/30 bg-gradient-to-r from-primary/5 to-transparent">
               <CardContent className="pt-6">
                 <div className="flex items-start gap-4">
@@ -192,9 +219,9 @@ const CertificateVerifyPage = () => {
                     <h4 className="font-semibold mb-1">How to Verify</h4>
                     <ul className="text-sm text-muted-foreground space-y-1">
                       <li>• Enter the Certificate ID printed on the certificate</li>
-                      <li>• Or scan the QR code on the certificate</li>
-                      <li>• Verified certificates show a green badge</li>
-                      <li>• For queries, contact aadhyrainnovations@gmail.com</li>
+                      <li>• Or open the QR verification link (/verify?id=...)</li>
+                      <li>• Verified certificates display a Verified Certificate badge</li>
+                      <li>• For support, contact aadhyrainnovations@gmail.com</li>
                     </ul>
                   </div>
                 </div>

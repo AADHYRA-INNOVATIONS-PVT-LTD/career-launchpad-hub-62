@@ -23,17 +23,17 @@ import LegacyAuthEntry from "./pages/auth/LegacyAuthEntry";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import PublicOnlyRoute from "./components/auth/PublicOnlyRoute";
 import NotFound from "./pages/NotFound";
-import HRTrainingPage from "./pages/HRTrainingPage";
+import HRInternshipLanding from "./pages/HRInternshipLanding";
 import InternshipPage from "./pages/InternshipPage";
 import JobPage from "./pages/JobPage";
 import CareerApplyPage from "./pages/CareerApplyPage";
 import AdminAuth from "./pages/admin/AdminAuth";
 import CertificateVerifyPage from "./pages/CertificateVerifyPage";
 import InternshipEnrollPage from "./pages/InternshipEnrollPage";
+import IdCardCreatorPage from "./pages/IdCardCreatorPage";
 import CampusDrivePage from "./pages/CampusDrivePage";
 import StudentAmbassadorPage from "./pages/StudentAmbassadorPage";
 import AssessmentResultsPage from "./pages/AssessmentResultsPage";
-
 
 // Services Pages
 import ServicesPage from "./pages/ServicesPage";
@@ -79,7 +79,8 @@ import DashboardPlacement from "./pages/dashboard/DashboardPlacement";
 import CourseLearning from "./pages/dashboard/CourseLearning";
 import ComingSoon from "./components/dashboard/ComingSoon";
 import DashboardProgress from "./pages/dashboard/DashboardProgress";
-import DashboardHRTasks from "./pages/dashboard/DashboardHRTasks";
+import HRInternDashboard from "./pages/dashboard/HRInternDashboard";
+import SoftwareInternDashboard from "./pages/dashboard/SoftwareInternDashboard";
 import FreelancerDashboard from "./pages/freelancer/FreelancerDashboard";
 import PatientDashboardHome from "./pages/dashboard/PatientDashboard";
 import DoctorDashboardHome from "./pages/dashboard/DoctorDashboard";
@@ -103,6 +104,13 @@ import AdminCertificates from "./pages/admin/AdminCertificates";
 import AdminPayments from "./pages/admin/AdminPayments";
 import UpdatePassword from "./pages/UpdatePassword";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AdminInternshipsPage from "./pages/admin/AdminInternshipsPage";
+import AdminRecruitmentPage from "./pages/admin/AdminRecruitmentPage";
+import AdminPartnersPage from "./pages/admin/AdminPartnersPage";
+import AdminTrainingPage from "./pages/admin/AdminTrainingPage";
+import AdminEmailsPage from "./pages/admin/AdminEmailsPage";
+import AdminSheetsSyncPage from "./pages/admin/AdminSheetsSyncPage";
+import AdminReportsPage from "./pages/admin/AdminReportsPage";
 
 // Employer Pages
 import EmployerLayout from "./layouts/EmployerLayout";
@@ -134,9 +142,11 @@ const App = () => (
             <Route path="/placement" element={<PlacementPage />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/careers" element={<CareersPage />} />
-            <Route path="/hr-training" element={<HRTrainingPage />} />
+            <Route path="/hr-training" element={<Navigate to="/internships" replace />} />
+            <Route path="/hr-internship" element={<HRInternshipLanding />} />
             <Route path="/internships" element={<InternshipPage />} />
             <Route path="/internships/enroll" element={<InternshipEnrollPage />} />
+            <Route path="/internships/id-card" element={<IdCardCreatorPage />} />
             <Route path="/career" element={<JobPage />} />
             <Route path="/career/apply/:roleSlug" element={<ProtectedRoute roles={['student', 'admin']}><CareerApplyPage /></ProtectedRoute>} />
             <Route path="/campus-drive" element={<CampusDrivePage />} />
@@ -148,6 +158,8 @@ const App = () => (
             <Route path="/placement/ai-lab" element={<AILabPage />} />
             <Route path="/apply" element={<ApplyPage />} />
             <Route path="/verify" element={<CertificateVerifyPage />} />
+            <Route path="/verify" element={<CertificateVerifyPage />} />
+            <Route path="/verify-certificate" element={<CertificateVerifyPage />} />
             <Route path="/auth" element={<LegacyAuthEntry />} />
             <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
             <Route path="/signup" element={<PublicOnlyRoute><SignupPage /></PublicOnlyRoute>} />
@@ -174,7 +186,7 @@ const App = () => (
             <Route path="/cookies" element={<CookiesPage />} />
             <Route path="/disclaimer" element={<DisclaimerPage />} />
 
-            {/* Employer Auth Routes (outside layout) */}
+            {/* Employer Auth Routes */}
             <Route path="/employer/auth" element={<EmployerAuth />} />
             <Route path="/employer/register" element={<EmployerRegister />} />
 
@@ -189,7 +201,17 @@ const App = () => (
               <Route path="settings" element={<EmployerSettings />} />
             </Route>
 
-            {/* Student Dashboard Routes */}
+            {/* Isolated HR Intern Dashboard */}
+            <Route path="/dashboard/hr" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout role="hr_intern" /></ProtectedRoute>}>
+              <Route index element={<HRInternDashboard />} />
+            </Route>
+
+            {/* Isolated Software Intern Dashboard (zero HR recruitment tasks) */}
+            <Route path="/dashboard/software" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout role="software_intern" /></ProtectedRoute>}>
+              <Route index element={<SoftwareInternDashboard />} />
+            </Route>
+
+            {/* Student / Employee Dashboard Routes */}
             <Route path="/dashboard" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout /></ProtectedRoute>}>
               <Route index element={<DashboardHome />} />
               <Route path="courses" element={<DashboardCourses />} />
@@ -200,7 +222,8 @@ const App = () => (
               <Route path="certificates" element={<DashboardCertificates />} />
               <Route path="internship" element={<DashboardInternship />} />
               <Route path="applications" element={<DashboardInternship />} />
-              <Route path="hr-tasks" element={<DashboardHRTasks />} />
+              <Route path="hr-tasks" element={<HRInternDashboard defaultTab="tasks" />} />
+              <Route path="id-card" element={<IdCardCreatorPage embedded />} />
               <Route path="resume" element={<DashboardResume />} />
               <Route path="portfolio" element={<DashboardPortfolio />} />
               <Route path="projects" element={<DashboardProjects />} />
@@ -222,36 +245,26 @@ const App = () => (
             {/* Patient Dashboard Routes */}
             <Route path="/patient-dashboard" element={<DashboardLayout role="patient" />}>
               <Route index element={<PatientDashboardHome />} />
-              <Route
-                path="records"
-                element={<ComingSoon title="Medical Records" />}
-              />
-
-              <Route
-                path="prescriptions"
-                element={<ComingSoon title="Prescriptions" />}
-              />
-
-              <Route
-                path="appointments"
-                element={<ComingSoon title="Appointments" />}
-              />
+              <Route path="appointments" element={<PatientAppointments />} />
+              <Route path="records" element={<ComingSoon title="Medical Records" />} />
+              <Route path="prescriptions" element={<ComingSoon title="Prescriptions" />} />
             </Route>
-
             {/* Doctor Dashboard Routes */}
             <Route path="/doctor-dashboard" element={<DashboardLayout role="doctor" />}>
               <Route index element={<DoctorDashboardHome />} />
               <Route path="consult/:id" element={<DoctorConsultation />} />
-              <Route
-                path="appointments"
-                element={<ComingSoon title="Appointments" />}
-              />
+              <Route path="appointments" element={<ComingSoon title="Appointments" />} />
             </Route>
 
-            {/* Admin Dashboard Routes */}
+            {/* Centralized Admin Dashboard Routes */}
             <Route path="/admin" element={<ProtectedRoute roles={['admin']}><DashboardLayout isAdmin /></ProtectedRoute>}>
               <Route index element={<AdminDashboard />} />
               <Route path="analytics" element={<AdminAnalytics />} />
+              <Route path="hr" element={<AdminInternshipsPage programType="hr" />} />
+              <Route path="software" element={<AdminInternshipsPage programType="software" />} />
+              <Route path="recruitment" element={<AdminRecruitmentPage />} />
+              <Route path="partners" element={<AdminPartnersPage />} />
+              <Route path="training" element={<AdminTrainingPage />} />
               <Route path="students" element={<AdminStudents />} />
               <Route path="courses" element={<AdminCourses />} />
               <Route path="projects" element={<AdminProjects />} />
@@ -259,6 +272,9 @@ const App = () => (
               <Route path="employers" element={<AdminEmployers />} />
               <Route path="certificates" element={<AdminCertificates />} />
               <Route path="payments" element={<AdminPayments />} />
+              <Route path="emails" element={<AdminEmailsPage />} />
+              <Route path="sheets" element={<AdminSheetsSyncPage />} />
+              <Route path="reports" element={<AdminReportsPage />} />
               <Route path="settings" element={<AdminSettings />} />
             </Route>
 

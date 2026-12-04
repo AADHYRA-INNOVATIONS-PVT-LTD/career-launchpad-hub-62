@@ -1,20 +1,28 @@
 import LegalPageLayout from "@/components/legal/LegalPageLayout";
 
 const RefundPage = () => (
-  <LegalPageLayout badge="Legal" title="Refund & Cancellation Policy" lastUpdated="April 2026">
+  <LegalPageLayout badge="Legal" title="Refund & Cancellation Policy" lastUpdated="December 2026">
     <p>
-      We aim to be fair and transparent. The following terms apply to refunds and cancellations across our Services.
+      This Refund &amp; Cancellation Policy governs all payments made to{" "}
+      <strong>AADHYRA TECH VANTA PRIVATE LIMITED</strong> (operating <strong>AADHYRA INNOVATIONS</strong>). Please
+      review carefully before completing payment.
     </p>
 
-    <h2>1. Course & Training Fees</h2>
-    <ul>
-      <li>Full refund within 7 days of enrolment if less than 10% of the course is consumed.</li>
-      <li>50% refund within 14 days if less than 25% of the course is consumed.</li>
-      <li>No refund after 14 days or after 25% of content is consumed.</li>
-    </ul>
+    <h2>1. Internship &amp; Enrollment Fees (Strictly Non-Refundable)</h2>
+    <p>
+      All internship enrollment fees (including HR Internship and Software Internship programs), registration fees,
+      onboarding fees, and training fees paid on the platform are{" "}
+      <strong>strictly non-refundable, non-transferable, and non-adjustable</strong> once payment is confirmed. Fees
+      cover immediate portal access, mentor/trainer allocation, Offer Letter &amp; ID Card issuance, and operational
+      infrastructure. No refunds apply for withdrawal, inactivity, missed deadlines, disqualification for policy
+      violations, or non-qualification for performance-based stipends.
+    </p>
 
-    <h2>2. Internship Programs</h2>
-    <p>Internship participation fees are refundable within 7 days of joining if no tasks have been submitted.</p>
+    <h2>2. Course &amp; Training Fees</h2>
+    <p>
+      All course and training enrollment fees are non-refundable once access credentials, study materials, live
+      session links, or dashboard modules are provisioned.
+    </p>
 
     <h2>3. Placement Evaluation Fees</h2>
     <p>Evaluation/assessment fees (Fresher ₹300 / Experienced ₹700) are <strong>non-refundable</strong> once the MCQ test has been started.</p>

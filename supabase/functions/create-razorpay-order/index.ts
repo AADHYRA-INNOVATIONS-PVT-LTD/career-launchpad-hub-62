@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
+import { jsonResponse } from "../_shared/cors.ts";
 import { requireAuthenticatedUser } from "../_shared/supabase.ts";
+import { corsHeaders, createServiceClient, logAudit } from "../_shared/activation.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -15,20 +16,36 @@ serve(async (req) => {
       receipt = "receipt_1",
       purpose,
       application_id,
+      program_code,
+      plan_code,
+      course_id,
+      college,
+      city,
     } = body as {
       amount?: number;
       currency?: string;
       receipt?: string;
       purpose?: string;
       application_id?: string;
+      program_code?: "hr" | "software";
+      plan_code?: string;
+      course_id?: string;
+      college?: string;
+      city?: string;
     };
 
-    let authoritativeAmount = Number(clientAmount || 0);
-    let orderReceipt = receipt;
-    let orderNotes: Record<string, string> = {};
-    let careerUserContext: { userId: string; appId: string; serviceClient: any } | null = null;
+    const keyId = Deno.env.get("RAZORPAY_KEY_ID")?.trim();
+    const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET")?.trim();
+    if (!keyId || !keySecret) {
+      return jsonResponse({
+        error: "Razorpay credentials not configured on Supabase Edge Function environment",
+        code: "RAZORPAY_NOT_CONFIGURED",
+      }, 503);
+    }
 
-    // Server-verified career evaluation fee flow (Step 6)
+    // -------------------------------------------------------------------------
+    // Branch 1: Career Evaluation Fee Flow (Step 6)
+    // -------------------------------------------------------------------------
     if (purpose === "career_fee") {
       const auth = await requireAuthenticatedUser(req);
       if (auth.error || !auth.user || !auth.serviceClient) {
@@ -58,73 +75,59 @@ serve(async (req) => {
         return jsonResponse({ error: "Evaluation fee is already paid for this application" }, 409);
       }
 
-      if (app.current_step < 5 || !["hr_scheduled", "hr_completed", "payment_pending", "hr_pending"].includes(app.overall_status)) {
+      if (
+        app.current_step < 5 ||
+        !["hr_scheduled", "hr_completed", "payment_pending", "hr_pending"].includes(app.overall_status)
+      ) {
         return jsonResponse({
           error: "Complete previous assessment and HR interview scheduling steps before paying the evaluation fee.",
         }, 403);
       }
 
-      authoritativeAmount = app.fee_amount_inr;
-      orderReceipt = app.application_code;
-      orderNotes = {
-        purpose: "career_fee",
-        application_id: app.id,
-        user_id: auth.user.id,
-      };
-      careerUserContext = {
-        userId: auth.user.id,
-        appId: app.id,
-        serviceClient: auth.serviceClient,
-      };
-    }
+      const authoritativeAmount = app.fee_amount_inr;
+      const amountInPaise = Math.round(authoritativeAmount * 100);
+      if (amountInPaise < 100) {
+        return jsonResponse({ error: "Minimum amount must be at least 1 INR (100 paise)" }, 400);
+      }
 
-    const amountInPaise = Math.round(authoritativeAmount * 100);
-    if (amountInPaise < 100) {
-      return jsonResponse({ error: "Minimum amount must be at least 1 INR (100 paise)" }, 400);
-    }
+      const authHeader = btoa(`${keyId}:${keySecret}`);
+      const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Basic ${authHeader}`,
+        },
+        body: JSON.stringify({
+          amount: amountInPaise,
+          currency,
+          receipt: String(app.application_code || receipt).slice(0, 40),
+          notes: {
+            purpose: "career_fee",
+            application_id: app.id,
+            user_id: auth.user.id,
+          },
+        }),
+      });
 
-    const key_id = Deno.env.get("RAZORPAY_KEY_ID")?.trim();
-    const key_secret = Deno.env.get("RAZORPAY_KEY_SECRET")?.trim();
+      const rawBody = await rzpRes.text();
+      let order: any = null;
+      try {
+        order = rawBody ? JSON.parse(rawBody) : null;
+      } catch {
+        order = null;
+      }
 
-    if (!key_id || !key_secret) {
-      return jsonResponse({ error: "Razorpay credentials not configured" }, 500);
-    }
+      if (!rzpRes.ok || !order?.id) {
+        const statusCode = rzpRes.status >= 400 && rzpRes.status < 500 ? rzpRes.status : 500;
+        const errDesc = order?.error?.description || order?.message || rawBody || "Failed to create Razorpay order";
+        return jsonResponse({ error: `Razorpay order error: ${errDesc}` }, statusCode);
+      }
 
-    const authHeader = btoa(`${key_id}:${key_secret}`);
-    const response = await fetch("https://api.razorpay.com/v1/orders", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Basic ${authHeader}`,
-      },
-      body: JSON.stringify({
-        amount: amountInPaise,
-        currency,
-        receipt: String(orderReceipt || "receipt_1").slice(0, 40),
-        notes: orderNotes,
-      }),
-    });
-
-    const rawBody = await response.text();
-    let order: any = null;
-    try {
-      order = rawBody ? JSON.parse(rawBody) : null;
-    } catch {
-      order = null;
-    }
-
-    if (!response.ok || !order?.id) {
-      const statusCode = response.status >= 400 && response.status < 500 ? response.status : 500;
-      const errDesc = order?.error?.description || order?.message || rawBody || "Failed to create Razorpay order";
-      return jsonResponse({ error: `Razorpay order error: ${errDesc}` }, statusCode);
-    }
-
-    if (careerUserContext) {
-      const { error: payInsertErr } = await careerUserContext.serviceClient
+      const { error: payInsertErr } = await auth.serviceClient
         .from("career_fee_payments")
         .insert({
-          application_id: careerUserContext.appId,
-          user_id: careerUserContext.userId,
+          application_id: app.id,
+          user_id: auth.user.id,
           amount_inr: authoritativeAmount,
           currency,
           razorpay_order_id: order.id,
@@ -135,18 +138,251 @@ serve(async (req) => {
         return jsonResponse({ error: `Failed to record payment order: ${payInsertErr.message}` }, 500);
       }
 
-      const { error: appUpdateErr } = await careerUserContext.serviceClient
+      const { error: appUpdateErr } = await auth.serviceClient
         .from("career_applications")
         .update({ payment_status: "order_created", overall_status: "payment_pending" })
-        .eq("id", careerUserContext.appId);
+        .eq("id", app.id);
 
       if (appUpdateErr) {
         return jsonResponse({ error: `Failed to update application payment status: ${appUpdateErr.message}` }, 500);
       }
+
+      return jsonResponse({ ...order, order, key_id: keyId }, 200);
     }
 
-    return jsonResponse({ ...order, key_id }, 200);
+    // -------------------------------------------------------------------------
+    // Branch 2: Internship / Course Enrollment Order Flow
+    // -------------------------------------------------------------------------
+    if (program_code || plan_code || course_id) {
+      const auth = await requireAuthenticatedUser(req);
+      if (auth.error || !auth.user) {
+        return jsonResponse({ error: auth.error || "Unauthorized user session" }, auth.status);
+      }
+
+      const user = auth.user;
+      const admin = createServiceClient();
+
+      let resolvedAmountInr = 0;
+      let resolvedPlanId: string | null = null;
+      let resolvedCourseId: string | null = null;
+      let resolvedProgramType: "hr" | "software" | "course" = "course";
+      let planTitle = "Program Enrollment";
+
+      if (program_code || plan_code) {
+        let planQuery = admin
+          .from("internship_plans")
+          .select("id, plan_code, name, fee_inr, duration_days, program:internship_programs!inner(id, code, course_id, name)")
+          .eq("is_active", true);
+
+        if (plan_code) {
+          planQuery = planQuery.eq("plan_code", plan_code);
+        } else if (program_code) {
+          planQuery = planQuery.eq("program.code", program_code);
+        }
+
+        const { data: plan, error: planErr } = await planQuery.maybeSingle();
+        if (planErr || !plan) {
+          return jsonResponse({ error: "Selected internship plan not found or inactive" }, 404);
+        }
+
+        const prog = Array.isArray(plan.program) ? plan.program[0] : plan.program;
+        resolvedAmountInr = plan.fee_inr;
+        resolvedPlanId = plan.id;
+        resolvedCourseId = prog?.course_id ?? null;
+        resolvedProgramType = (prog?.code as "hr" | "software") || "software";
+        planTitle = plan.name;
+
+        const { data: existingIntern } = await admin
+          .from("internships")
+          .select("id, status, intern_code")
+          .eq("user_id", user.id)
+          .eq("program_type", resolvedProgramType)
+          .in("status", ["active", "completed"])
+          .maybeSingle();
+
+        if (existingIntern) {
+          return jsonResponse({
+            error: `You are already enrolled in the ${resolvedProgramType.toUpperCase()} Internship (${existingIntern.intern_code || "active"}).`,
+            code: "DUPLICATE_ENROLLMENT",
+          }, 409);
+        }
+      } else if (course_id) {
+        const { data: course, error: courseErr } = await admin
+          .from("courses")
+          .select("id, title, price, is_active")
+          .eq("id", course_id)
+          .eq("is_active", true)
+          .maybeSingle();
+
+        if (courseErr || !course) {
+          return jsonResponse({ error: "Course not found or inactive" }, 404);
+        }
+        resolvedAmountInr = course.price;
+        resolvedCourseId = course.id;
+        planTitle = course.title;
+      }
+
+      if (resolvedAmountInr < 1) {
+        return jsonResponse({ error: "Invalid server price configuration" }, 400);
+      }
+
+      let enrollmentId: string | null = null;
+      if (resolvedCourseId) {
+        const { data: existingEnrollment } = await admin
+          .from("enrollments")
+          .select("id, status")
+          .eq("user_id", user.id)
+          .eq("course_id", resolvedCourseId)
+          .maybeSingle();
+
+        if (existingEnrollment?.status === "active" || existingEnrollment?.status === "completed") {
+          return jsonResponse({
+            error: "Duplicate enrollment blocked: enrollment is already active",
+            code: "DUPLICATE_ENROLLMENT",
+          }, 409);
+        }
+
+        if (existingEnrollment) {
+          enrollmentId = existingEnrollment.id;
+          await admin
+            .from("enrollments")
+            .update({ plan_id: resolvedPlanId, program_type: resolvedProgramType })
+            .eq("id", existingEnrollment.id);
+        } else {
+          const { data: createdEnroll, error: enrollErr } = await admin
+            .from("enrollments")
+            .insert({
+              user_id: user.id,
+              course_id: resolvedCourseId,
+              plan_id: resolvedPlanId,
+              program_type: resolvedProgramType,
+              status: "pending",
+            })
+            .select("id")
+            .single();
+          if (enrollErr) throw enrollErr;
+          enrollmentId = createdEnroll.id;
+        }
+      }
+
+      if (college || city) {
+        await admin
+          .from("profiles")
+          .update({ updated_at: new Date().toISOString() })
+          .eq("user_id", user.id);
+      }
+
+      const amountInPaise = Math.round(resolvedAmountInr * 100);
+      const orderReceipt = `ADH_${resolvedProgramType.toUpperCase()}_${Date.now()}`.slice(0, 40);
+
+      const authHeader = btoa(`${keyId}:${keySecret}`);
+      const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Basic ${authHeader}`,
+        },
+        body: JSON.stringify({
+          amount: amountInPaise,
+          currency: "INR",
+          receipt: orderReceipt,
+          notes: {
+            user_id: user.id,
+            program_type: resolvedProgramType,
+            plan_id: resolvedPlanId ?? "",
+            enrollment_id: enrollmentId ?? "",
+          },
+        }),
+      });
+
+      const rawBody = await rzpRes.text();
+      let order: any = null;
+      try {
+        order = rawBody ? JSON.parse(rawBody) : null;
+      } catch {
+        order = null;
+      }
+
+      if (!rzpRes.ok || !order?.id) {
+        const statusCode = rzpRes.status >= 400 && rzpRes.status < 500 ? rzpRes.status : 500;
+        const errDesc = order?.error?.description || order?.message || rawBody || "Failed to create Razorpay order";
+        return jsonResponse({ error: `Razorpay order error: ${errDesc}` }, statusCode);
+      }
+
+      if (enrollmentId) {
+        await admin.from("course_payments").insert({
+          user_id: user.id,
+          enrollment_id: enrollmentId,
+          plan_id: resolvedPlanId,
+          program_type: resolvedProgramType,
+          amount: resolvedAmountInr,
+          currency: "INR",
+          razorpay_order_id: order.id,
+          status: "pending",
+          idempotency_key: orderReceipt,
+        });
+      }
+
+      await logAudit(admin, {
+        actorId: user.id,
+        action: "razorpay_order_created",
+        entityType: "payment_order",
+        entityId: order.id,
+        newData: {
+          amount_inr: resolvedAmountInr,
+          program_type: resolvedProgramType,
+          mode: keyId.startsWith("rzp_test_") ? "test" : "live",
+        },
+      });
+
+      return jsonResponse({
+        ...order,
+        order,
+        key_id: keyId,
+        mode: keyId.startsWith("rzp_test_") ? "test" : "live",
+        plan: { title: planTitle, amount_inr: resolvedAmountInr, program_type: resolvedProgramType },
+      }, 200);
+    }
+
+    // -------------------------------------------------------------------------
+    // Branch 3: Backward-compatible generic PaymentModal order creation
+    // -------------------------------------------------------------------------
+    const genericAmount = Number(clientAmount || 0);
+    const amountInPaise = Math.round(genericAmount * 100);
+    if (amountInPaise < 100) {
+      return jsonResponse({ error: "program_code, plan_code, course_id, or valid amount (>= 1 INR) is required" }, 400);
+    }
+
+    const authHeader = btoa(`${keyId}:${keySecret}`);
+    const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Basic ${authHeader}`,
+      },
+      body: JSON.stringify({
+        amount: amountInPaise,
+        currency,
+        receipt: String(receipt || "receipt_1").slice(0, 40),
+      }),
+    });
+
+    const rawBody = await rzpRes.text();
+    let order: any = null;
+    try {
+      order = rawBody ? JSON.parse(rawBody) : null;
+    } catch {
+      order = null;
+    }
+
+    if (!rzpRes.ok || !order?.id) {
+      const statusCode = rzpRes.status >= 400 && rzpRes.status < 500 ? rzpRes.status : 500;
+      const errDesc = order?.error?.description || order?.message || rawBody || "Failed to create Razorpay order";
+      return jsonResponse({ error: `Razorpay order error: ${errDesc}` }, statusCode);
+    }
+
+    return jsonResponse({ ...order, order, key_id: keyId }, 200);
   } catch (error) {
-    return jsonResponse({ error: error instanceof Error ? error.message : "Order creation failed" }, 400);
+    return jsonResponse({ error: error instanceof Error ? error.message : "Order creation error" }, 400);
   }
 });

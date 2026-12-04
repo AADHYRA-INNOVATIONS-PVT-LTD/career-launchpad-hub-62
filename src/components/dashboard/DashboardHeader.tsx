@@ -1,6 +1,6 @@
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
-import { Menu, User, Bell, Shield, LogOut } from "lucide-react";
+import { Menu, User, Bell, LogOut } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,10 +10,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useNavigate } from "react-router-dom";
+import type { PortalRole } from "@/components/dashboard/DashboardSidebar";
 
 interface DashboardHeaderProps {
   title?: string;
-  role?: "student" | "freelancer" | "patient" | "doctor" | "employer" | "candidate";
+  role?: PortalRole | "candidate";
   onMenuToggle: () => void;
 }
 
@@ -21,11 +22,13 @@ const DashboardHeader = ({ title, role = "student", onMenuToggle }: DashboardHea
   const { profile, signOut } = useAuth();
   const navigate = useNavigate();
 
-  // Dynamic context sub-label mapping
   const getContextLabel = () => {
     if (title?.toLowerCase().includes("admin")) return "System Administration";
-    
     switch (role) {
+      case "hr_intern":
+        return "AADHYRA INNOVATIONS (30-Day HR Internship)";
+      case "software_intern":
+        return "AADHYRA INNOVATIONS (6-Month Software Internship)";
       case "patient":
         return "Aadhyra Health Connect (Patient)";
       case "doctor":
@@ -34,7 +37,6 @@ const DashboardHeader = ({ title, role = "student", onMenuToggle }: DashboardHea
         return "Aadhyra Tech Partner (Freelancer)";
       case "employer":
         return "Aadhyra Talent Connect (Employer)";
-      case "student":
       default:
         return "Aadhyra Talent Connect (Employee)";
     }
@@ -43,7 +45,7 @@ const DashboardHeader = ({ title, role = "student", onMenuToggle }: DashboardHea
   const handleLogoutAction = async () => {
     try {
       await signOut();
-      navigate(`/auth?role=${role}`);
+      navigate(`/auth?role=${role === "hr_intern" || role === "software_intern" ? "student" : role}`);
     } catch (err) {
       console.error("Sign out context failure:", err);
     }
@@ -51,27 +53,18 @@ const DashboardHeader = ({ title, role = "student", onMenuToggle }: DashboardHea
 
   return (
     <header className="h-16 border-b border-border bg-card px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30">
-      {/* Left section: Mobile menu handler + Titles */}
       <div className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="lg:hidden text-muted-foreground"
-          onClick={onMenuToggle}
-        >
+        <Button variant="ghost" size="icon" className="lg:hidden text-muted-foreground" onClick={onMenuToggle}>
           <Menu className="h-5 w-5" />
         </Button>
         <div>
           <h2 className="text-sm lg:text-base font-heading font-bold text-foreground leading-none">
             {title || "Dashboard Hub"}
           </h2>
-          <span className="text-[11px] text-muted-foreground mt-0.5 block">
-            {getContextLabel()}
-          </span>
+          <span className="text-[11px] text-muted-foreground mt-0.5 block">{getContextLabel()}</span>
         </div>
       </div>
 
-      {/* Right section: System Trays + Profile context control drops */}
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" className="text-muted-foreground relative">
           <Bell className="h-4 w-4" />
@@ -91,18 +84,18 @@ const DashboardHeader = ({ title, role = "student", onMenuToggle }: DashboardHea
                   {profile?.full_name || "Account User"}
                 </p>
                 <p className="text-xs leading-none text-muted-foreground capitalize">
-                  {role} portal account
+                  {role.replace("_", " ")} account
                 </p>
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => navigate(`/dashboard/profile`)}>
+            <DropdownMenuItem onClick={() => navigate("/dashboard/profile")}>
               <User className="mr-2 h-4 w-4 text-muted-foreground" />
               <span>My Profile View</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem 
-              onClick={handleLogoutAction} 
+            <DropdownMenuItem
+              onClick={handleLogoutAction}
               className="text-destructive focus:bg-destructive/10 focus:text-destructive"
             >
               <LogOut className="mr-2 h-4 w-4" />
