@@ -5,6 +5,7 @@ import {
   computeTotalRubricMarks,
   enrichSoftwareTaskWithCatalog,
   fetchHrAssignedProjectsForIntern,
+  mergeWithSixStageCatalog,
   resolveSoftwareTaskStates,
   rubricEvaluationSchema,
   softwareTaskSubmissionSchema,
@@ -176,6 +177,18 @@ describe("softwareTasksDb", () => {
     const enriched = enrichSoftwareTaskWithCatalog(makeTask(1, "Beginner"));
     expect(enriched.assessment_payload?.challenges).toHaveLength(7);
     expect((enriched as unknown as Record<string, unknown>).hidden_test_cases).toBeUndefined();
+
+    // Legacy 4-task DB rows automatically upgrade and expand to all 6 Six-Stage tasks preserving UUIDs
+    const legacyRows: SoftwareTask[] = [
+      { ...makeTask(1, "Beginner"), id: "uuid-1", slug: "responsive-business-website", title: "TASK 01 – Responsive Business Website" },
+      { ...makeTask(2, "Intermediate"), id: "uuid-2", slug: "employee-management-system", title: "TASK 02 – Employee Management System" },
+    ];
+    const upgraded = mergeWithSixStageCatalog(legacyRows);
+    expect(upgraded).toHaveLength(6);
+    expect(upgraded[0].id).toBe("uuid-1");
+    expect(upgraded[0].title).toBe("TASK 01: LOGIC ARENA – PROGRAMMING CHALLENGES");
+    expect(upgraded[4].title).toBe("TASK 05: BUILD IT – MINI SOFTWARE PROJECT");
+    expect(upgraded[5].title).toBe("TASK 06: INDUSTRY PROJECT – ADVANCED SOFTWARE DEVELOPMENT");
   });
 
   it("validates candidate submission links and required description length", () => {

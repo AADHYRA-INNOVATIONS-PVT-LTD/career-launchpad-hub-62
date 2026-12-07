@@ -106,12 +106,26 @@ export const DEV_PREVIEW_SOFTWARE_TASKS: SoftwareTask[] = import.meta.env.DEV
 
 /**
  * Merges DB rows with the canonical Six-Stage Technical Assessment catalog so interactive
- * challenges, broken code snippets, SQL datasets, and code-review source files always render cleanly,
- * without ever including Admin-only answers or hidden test cases.
+ * challenges, broken code snippets, SQL datasets, code-review source files, and all 6 stages
+ * always render cleanly—even before the Supabase Six-Stage SQL migration is applied—without ever
+ * including Admin-only answers or hidden test cases.
  */
 export function enrichSoftwareTaskWithCatalog(task: SoftwareTask): SoftwareTask {
   const canonical = SIX_STAGE_SOFTWARE_TASKS.find((c) => c.task_number === task.task_number);
   if (!canonical) return task;
+
+  // If the DB still holds legacy 4-project curriculum rows (different slug), upgrade all visible
+  // curriculum fields cleanly to the Six-Stage Assessment while keeping the DB row's UUID `id`.
+  const isLegacyCurriculumRow = Boolean(task.slug && task.slug !== canonical.slug && !task.slug.startsWith("task-"));
+  if (isLegacyCurriculumRow) {
+    return {
+      ...canonical,
+      id: task.id,
+      is_active: task.is_active,
+      created_at: task.created_at,
+      updated_at: task.updated_at,
+    };
+  }
 
   const dbPayload = task.assessment_payload;
   const hasRichPayload = Boolean(
@@ -137,6 +151,13 @@ export function enrichSoftwareTaskWithCatalog(task: SoftwareTask): SoftwareTask 
       task.rubric_breakdown && task.rubric_breakdown.length > 0 ? task.rubric_breakdown : canonical.rubric_breakdown,
     assessment_payload: hasRichPayload ? dbPayload : canonical.assessment_payload,
   };
+}
+
+export function mergeWithSixStageCatalog(dbTasks: SoftwareTask[]): SoftwareTask[] {
+  return SIX_STAGE_SOFTWARE_TASKS.map((canonical) => {
+    const dbRow = dbTasks.find((t) => t.task_number === canonical.task_number);
+    return dbRow ? enrichSoftwareTaskWithCatalog(dbRow) : canonical;
+  });
 }
 
 
@@ -274,7 +295,7 @@ export async function fetchCandidateSoftwareTasksWorkspace(
 
   const rawTasks = (tasksRes.data || []) as SoftwareTask[];
   return {
-    tasks: rawTasks.map(enrichSoftwareTaskWithCatalog),
+    tasks: mergeWithSixStageCatalog(rawTasks),
     assignments: (assignmentsRes.data || []) as SoftwareTaskAssignment[],
     submissions: (submissionsRes.data || []) as SoftwareTaskSubmission[],
     evaluations: (evaluationsRes.data || []) as SoftwareTaskEvaluation[],
@@ -394,7 +415,7 @@ export async function fetchAdminSoftwareTasksWorkspace() {
   if (subRes.error) throw subRes.error;
   if (evalRes.error) throw evalRes.error;
 
-  const tasks = ((tasksRes.data || []) as SoftwareTask[]).map(enrichSoftwareTaskWithCatalog);
+  const tasks = mergeWithSixStageCatalog((tasksRes.data || []) as SoftwareTask[]);
   const assignments = (assignRes.data || []) as SoftwareTaskAssignment[];
   const submissions = (subRes.data || []) as SoftwareTaskSubmission[];
   const evaluations = (evalRes.data || []) as SoftwareTaskEvaluation[];
