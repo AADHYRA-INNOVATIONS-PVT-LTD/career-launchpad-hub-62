@@ -222,7 +222,7 @@ serve(async (req) => {
     }
 
     if (enrollmentId) {
-      await admin.from("course_payments").insert({
+      const { error: payInsertErr } = await admin.from("course_payments").insert({
         user_id: user.id,
         enrollment_id: enrollmentId,
         plan_id: resolvedPlanId,
@@ -233,6 +233,9 @@ serve(async (req) => {
         status: "pending",
         idempotency_key: receipt,
       });
+      if (payInsertErr) {
+        throw new Error(`Could not record payment order: ${payInsertErr.message}`);
+      }
     }
 
     await logAudit(admin, {

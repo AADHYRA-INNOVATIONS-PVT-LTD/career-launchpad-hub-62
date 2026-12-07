@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import {
   fetchSoftwareWorkspaceData,
   fetchUserInternshipByProgram,
+  fetchUserInternships,
   untypedSupabase,
 } from "@/lib/internshipDb";
 import type {
@@ -41,6 +42,7 @@ import type {
   TrainingSession,
 } from "@/types/internship";
 import { InternDocumentsPanel } from "@/components/internship/InternDocumentsPanel";
+import { HrAssignedProjectsPanel } from "@/components/internship/HrAssignedProjectsPanel";
 
 interface CertLite {
   id: string;
@@ -70,9 +72,10 @@ const badgeForStatus = (status: string) => {
 };
 
 const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: string }) => {
-  const { user, profile } = useAuth();
+  const { user, profile, isAdmin } = useAuth();
   const [loading, setLoading] = useState(true);
   const [internship, setInternship] = useState<InternshipRecord | null>(null);
+  const [hrOnlyRedirect, setHrOnlyRedirect] = useState(false);
   const [sessions, setSessions] = useState<TrainingSession[]>([]);
   const [attendance, setAttendance] = useState<SessionAttendance[]>([]);
   const [assignments, setAssignments] = useState<AssignmentRecord[]>([]);
@@ -99,6 +102,14 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     try {
       const intern = await fetchUserInternshipByProgram(user.id, "software");
       setInternship(intern);
+      if (!intern && !isAdmin) {
+        const allInterns = await fetchUserInternships(user.id);
+        const hasHr = allInterns.some((i) => i.program_type === "hr" && (i.status === "active" || i.status === "completed"));
+        if (hasHr) {
+          setHrOnlyRedirect(true);
+          return;
+        }
+      }
       if (intern) {
         const data = await fetchSoftwareWorkspaceData(user.id, intern.id);
         setSessions(data.sessions);
@@ -110,10 +121,11 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
         setInvoices(data.invoices);
         setCertificates(data.certificates as CertLite[]);
       }
+      window.dispatchEvent(new CustomEvent("aadhyra:software-workspace-updated"));
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, isAdmin]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -180,6 +192,8 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     }
   };
 
+  const isDevUnlockedPreview = import.meta.env.DEV && !internship;
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -188,7 +202,11 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     );
   }
 
-  if (!internship) {
+  if (hrOnlyRedirect) {
+    return <Navigate to="/dashboard/hr" replace />;
+  }
+
+  if (!internship && !import.meta.env.DEV) {
     return (
       <div className="max-w-2xl mx-auto">
         <Card className="shadow-card">
@@ -233,8 +251,8 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
               Welcome, {profile?.full_name || "Software Intern"}
             </h1>
             <p className="text-primary-foreground/80 text-sm mt-1">
-              Software Intern ID: <strong className="text-white">{internship.intern_code || "Pending"}</strong> · Cohort:{" "}
-              {internship.batch_name || "Batch-2026-A"} · {internship.start_date || "-"} to {internship.end_date || "-"}
+              Software Intern ID: <strong className="text-white">{internship?.intern_code || "TEST-PREVIEW"}</strong> · Cohort:{" "}
+              {internship?.batch_name || "Batch-2026-A"} · {internship?.start_date || "-"} to {internship?.end_date || "-"}
             </p>
           </div>
           <div className="bg-white/10 backdrop-blur rounded-xl p-4 border border-white/20 min-w-[210px]">
@@ -244,6 +262,16 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
           </div>
         </div>
       </div>
+
+      {isDevUnlockedPreview && (
+        <Alert className="border-primary/30 bg-primary/5">
+          <ShieldAlert className="h-4 w-4 text-primary" />
+          <AlertTitle>Local Testing Preview Mode (Unlocked)</AlertTitle>
+          <AlertDescription className="text-xs text-muted-foreground">
+            Your logged-in account is viewing Software Intern Hub unlocked in local dev mode. Complete the ₹4,999 enrollment checkout to test live Razorpay verification and DB-backed submissions.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Performance & merit evaluation notice */}
       <Alert className="border-amber-300/60 bg-amber-50/50 dark:bg-amber-950/20">
@@ -261,6 +289,7 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
           <TabsTrigger value="attendance">Attendance ({attendancePct}%)</TabsTrigger>
           <TabsTrigger value="assignments">Assignments ({submittedCount}/{assignments.length})</TabsTrigger>
           <TabsTrigger value="projects">Projects ({projects.length})</TabsTrigger>
+          <TabsTrigger value="hr-projects">HR Assigned Projects</TabsTrigger>
           <TabsTrigger value="documents">Documents & Certificate</TabsTrigger>
         </TabsList>
 
@@ -275,7 +304,7 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
                 <p className="font-semibold text-base">{profile?.full_name}</p>
                 <p className="text-muted-foreground">{user?.email}</p>
                 <p className="text-muted-foreground">{profile?.qualification || "Engineering / CS Track"}</p>
-                <Badge variant="outline" className="mt-2 font-mono">{internship.intern_code}</Badge>
+                <Badge variant="outline" className="mt-2 font-mono">{internship?.intern_code || "TEST-PREVIEW"}</Badge>
               </CardContent>
             </Card>
 
@@ -297,14 +326,30 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
               <CardContent className="space-y-1 text-sm">
                 <div className="flex items-center gap-2">
                   <User className="h-4 w-4 text-primary" />
-                  <p className="font-semibold text-base">{internship.trainer?.full_name || internship.mentor_name || "Arjun Nair"}</p>
+                  <p className="font-semibold text-base">{internship?.trainer?.full_name || internship?.mentor_name || "Arjun Nair"}</p>
                 </div>
-                <p className="text-xs text-primary font-medium">{internship.trainer?.specialization || "Full-Stack Engineering"}</p>
-                <p className="text-xs text-muted-foreground">{internship.trainer?.email || "Trainer assigned to cohort"}</p>
-                {internship.trainer?.bio && <p className="text-xs text-muted-foreground pt-1">{internship.trainer.bio}</p>}
+                <p className="text-xs text-primary font-medium">{internship?.trainer?.specialization || "Full-Stack Engineering"}</p>
+                <p className="text-xs text-muted-foreground">{internship?.trainer?.email || "Trainer assigned to cohort"}</p>
+                {internship?.trainer?.bio && <p className="text-xs text-muted-foreground pt-1">{internship.trainer.bio}</p>}
               </CardContent>
             </Card>
           </div>
+
+          <Card className="shadow-card border-primary/25 bg-primary/5">
+            <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="font-heading font-semibold text-base flex items-center gap-2">
+                  <ClipboardCheck className="h-5 w-5 text-primary" /> Software Live Tasks (4 Sequential Milestones)
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  View complete problem statements, technical specs, submit GitHub &amp; live deployments, and track your 100-mark evaluations. Completing each task unlocks the next milestone automatically.
+                </p>
+              </div>
+              <Button asChild className="shrink-0 gap-1.5">
+                <Link to="/dashboard/software-tasks">Open Software Live Tasks</Link>
+              </Button>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Live Training Sessions */}
@@ -326,7 +371,7 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
                     <h3 className="font-heading font-semibold text-lg">{session.title}</h3>
                     {session.description && <p className="text-sm text-muted-foreground">{session.description}</p>}
                     <p className="text-xs text-muted-foreground">
-                      Trainer: {session.trainer?.full_name || internship.trainer?.full_name || "Cohort Trainer"}
+                      Trainer: {session.trainer?.full_name || internship?.trainer?.full_name || "Cohort Trainer"}
                     </p>
                   </div>
 
@@ -522,18 +567,34 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
           </div>
         </TabsContent>
 
+        {/* HR Assigned Projects */}
+        <TabsContent value="hr-projects">
+          <HrAssignedProjectsPanel
+            userId={user?.id || ""}
+            internCode={internship?.intern_code ?? null}
+          />
+        </TabsContent>
+
         {/* Documents */}
         <TabsContent value="documents">
-          <InternDocumentsPanel
-            internName={profile?.full_name || "Software Intern"}
-            internEmail={user?.email || ""}
-            internMobile={profile?.mobile}
-            internship={internship}
-            programType="software"
-            documents={documents}
-            invoices={invoices}
-            certificates={certificates}
-          />
+          {internship ? (
+            <InternDocumentsPanel
+              internName={profile?.full_name || "Software Intern"}
+              internEmail={user?.email || ""}
+              internMobile={profile?.mobile}
+              internship={internship}
+              programType="software"
+              documents={documents}
+              invoices={invoices}
+              certificates={certificates}
+            />
+          ) : (
+            <Card className="shadow-card">
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                Documents &amp; Certificates will unlock once a live Software Internship enrollment row is active for your account.
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
       </Tabs>
     </div>

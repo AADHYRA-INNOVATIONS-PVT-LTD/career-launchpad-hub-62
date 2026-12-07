@@ -85,12 +85,14 @@ const AdminPayments = () => {
     return matchesSearch && matchesType && matchesStatus;
   });
 
-  const totalRevenue = payments.filter((p) => p.status === "completed").reduce((sum, p) => sum + p.amount, 0);
-  const courseRevenue = payments.filter((p) => p.status === "completed" && p.type === "course").reduce((sum, p) => sum + p.amount, 0);
-  const interviewRevenue = payments.filter((p) => p.status === "completed" && p.type === "interview").reduce((sum, p) => sum + p.amount, 0);
+  const isPaidStatus = (status: string) => status === "success" || status === "completed" || status === "paid";
+  const totalRevenue = payments.filter((p) => isPaidStatus(p.status)).reduce((sum, p) => sum + p.amount, 0);
+  const courseRevenue = payments.filter((p) => isPaidStatus(p.status) && p.type === "course").reduce((sum, p) => sum + p.amount, 0);
+  const interviewRevenue = payments.filter((p) => isPaidStatus(p.status) && p.type === "interview").reduce((sum, p) => sum + p.amount, 0);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
+      case "success":
       case "completed":
       case "paid":
         return <Badge className="bg-green-500 text-white capitalize">{status}</Badge>;

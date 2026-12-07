@@ -201,7 +201,15 @@ const DashboardCourses = () => {
                               </div>
                               <Progress value={enrollment.progress} />
                             </div>
-                            <Link to={`/dashboard/courses/${enrollment.course?.id}/learn`}>
+                            <Link
+                              to={
+                                enrollment.course?.slug === "hr-internship"
+                                  ? "/dashboard/hr-tasks"
+                                  : enrollment.course?.slug === "software-internship"
+                                  ? "/dashboard/software-tasks"
+                                  : `/dashboard/courses/${enrollment.course?.id}/learn`
+                              }
+                            >
                               <Button className="gap-2">
                                 <Play className="h-4 w-4" />
                                 Continue Learning

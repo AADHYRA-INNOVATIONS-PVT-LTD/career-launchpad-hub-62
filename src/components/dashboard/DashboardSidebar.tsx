@@ -33,6 +33,7 @@ const adminMenuItems = [
   { icon: BarChart3, label: "Analytics", href: "/admin/analytics" },
   { icon: UserCheck, label: "HR Interns", href: "/admin/hr" },
   { icon: Code, label: "Software Interns", href: "/admin/software" },
+  { icon: ClipboardCheck, label: "Software Live Tasks", href: "/admin/software-tasks" },
   { icon: ClipboardCheck, label: "HR Recruitment & Tasks", href: "/admin/recruitment" },
   { icon: Users, label: "Interviewers & Clients", href: "/admin/partners" },
   { icon: Calendar, label: "Trainers & Sessions", href: "/admin/training" },
@@ -61,12 +62,21 @@ export type PortalRole =
 interface DashboardSidebarProps {
   isAdmin?: boolean;
   role?: PortalRole;
+  hasHr?: boolean;
+  hasSw?: boolean;
 }
 
-const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSidebarProps) => {
+const DashboardSidebar = ({
+  isAdmin = false,
+  role = "student",
+  hasHr: propHasHr,
+  hasSw: propHasSw,
+}: DashboardSidebarProps) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { signOut, profile } = useAuth();
+  const { signOut, profile, roles } = useAuth();
+  const hasHrTrack = propHasHr ?? roles.includes("hr_intern");
+  const hasSwTrack = propHasSw ?? roles.includes("software_intern");
 
   const hrInternLinks = [
     { icon: Home, label: "HR Intern Hub", href: "/dashboard/hr" },
@@ -80,6 +90,7 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
   // Strictly isolated Software Intern navigation — zero HR recruitment links
   const softwareInternLinks = [
     { icon: Home, label: "Software Intern Hub", href: "/dashboard/software" },
+    { icon: ClipboardCheck, label: "Software Live Tasks", href: "/dashboard/software-tasks" },
     { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },
     { icon: BookOpen, label: "My Courses", href: "/dashboard/courses" },
     { icon: Code, label: "Live Projects", href: "/dashboard/projects" },
@@ -98,7 +109,8 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
     { icon: CreditCard, label: "Payments", href: "/dashboard/payments" },
     { icon: Award, label: "Certificates", href: "/dashboard/certificates" },
     { icon: Briefcase, label: "Internship", href: "/dashboard/internship" },
-    { icon: ClipboardCheck, label: "HR Live Tasks", href: "/dashboard/hr-tasks" },
+    ...(hasHrTrack ? [{ icon: ClipboardCheck, label: "HR Live Tasks", href: "/dashboard/hr-tasks" }] : []),
+    ...(hasSwTrack ? [{ icon: ClipboardCheck, label: "Software Live Tasks", href: "/dashboard/software-tasks" }] : []),
     { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },
     { icon: FileText, label: "Resume Builder", href: "/dashboard/resume" },
     { icon: FolderOpen, label: "Portfolio", href: "/dashboard/portfolio" },
@@ -230,7 +242,9 @@ const DashboardSidebar = ({ isAdmin = false, role = "student" }: DashboardSideba
 
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
         {menuItems.map((item) => {
-          const isActive = location.pathname === item.href;
+          const isActive =
+            location.pathname === item.href ||
+            (item.href === "/dashboard/software-tasks" && location.pathname.startsWith("/dashboard/software-tasks/"));
           const IconComponent = item.icon;
           return (
             <Link

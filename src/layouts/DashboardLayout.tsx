@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
-import { Outlet, useNavigate } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import DashboardSidebar, { type PortalRole } from "@/components/dashboard/DashboardSidebar";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
+import { fetchUserInternships } from "@/lib/internshipDb";
+import { resolveInternTrack } from "@/lib/internTrackRouting";
+import type { InternshipRecord } from "@/types/internship";
 import { Loader2 } from "lucide-react";
 
 interface DashboardLayoutProps {
@@ -12,8 +15,10 @@ interface DashboardLayoutProps {
 
 const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { user, loading, isAdmin: userIsAdmin } = useAuth();
+  const { user, loading, isAdmin: userIsAdmin, roles } = useAuth();
+  const [internships, setInternships] = useState<InternshipRecord[]>([]);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     if (!loading) {
@@ -25,6 +30,24 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
     }
   }, [user, loading, isAdmin, userIsAdmin, navigate, role]);
 
+  useEffect(() => {
+    let active = true;
+    if (!user || isAdmin) {
+      setInternships([]);
+      return;
+    }
+    fetchUserInternships(user.id)
+      .then((rows) => {
+        if (active) setInternships(rows);
+      })
+      .catch(() => {
+        if (active) setInternships([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, isAdmin]);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -35,9 +58,16 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
 
   if (!user) return null;
 
+  const { effectiveRole, hasHr, hasSw } = resolveInternTrack({
+    baseRole: role,
+    roles,
+    internships,
+    pathname: location.pathname,
+  });
+
   const getHeaderTitle = () => {
     if (isAdmin) return "Admin Dashboard";
-    switch (role) {
+    switch (effectiveRole) {
       case "hr_intern":
         return "HR Intern Dashboard";
       case "software_intern":
@@ -60,7 +90,7 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
   return (
     <div className="min-h-screen bg-background flex">
       <div className="hidden lg:block">
-        <DashboardSidebar isAdmin={isAdmin} role={role} />
+        <DashboardSidebar isAdmin={isAdmin} role={effectiveRole} hasHr={hasHr} hasSw={hasSw} />
       </div>
 
       {sidebarOpen && (
@@ -72,11 +102,11 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <DashboardSidebar isAdmin={isAdmin} role={role} />
+        <DashboardSidebar isAdmin={isAdmin} role={effectiveRole} hasHr={hasHr} hasSw={hasSw} />
       </div>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <DashboardHeader title={getHeaderTitle()} role={role} onMenuToggle={() => setSidebarOpen(!sidebarOpen)} />
+        <DashboardHeader title={getHeaderTitle()} role={effectiveRole} onMenuToggle={() => setSidebarOpen(!sidebarOpen)} />
         <main className="flex-1 p-4 lg:p-6 overflow-auto">
           <Outlet />
         </main>

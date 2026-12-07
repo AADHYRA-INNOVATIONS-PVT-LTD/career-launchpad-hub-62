@@ -145,8 +145,8 @@ export async function activateVerifiedOrder(
     throw new Error("Payment order record not found");
   }
 
-  // Idempotency guard: if already completed, return existing state cleanly
-  if (payment.status === "completed") {
+  // Idempotency guard: if already completed/success, return existing state cleanly
+  if (payment.status === "completed" || payment.status === "success") {
     const { data: existingIntern } = await admin
       .from("internships")
       .select("*")
@@ -159,11 +159,11 @@ export async function activateVerifiedOrder(
 
   const nowIso = new Date().toISOString();
 
-  // 1. Mark payment completed
+  // 1. Mark payment verified/success (matches base CHECK constraint: pending | success | failed)
   const { error: updatePayErr } = await admin
     .from("course_payments")
     .update({
-      status: "completed",
+      status: "success",
       razorpay_payment_id: params.razorpayPaymentId,
       razorpay_signature: params.razorpaySignature ?? payment.razorpay_signature,
       payment_method: params.paymentMethod ?? payment.payment_method ?? "razorpay",
@@ -295,13 +295,20 @@ export async function activateVerifiedOrder(
           task_number: 3,
           title: "Task 3: Capstone Specialization (Select 1)",
           target_count: 1,
-          due_at: new Date(startDate.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          due_at: new Date(startDate.getTime() + 20 * 24 * 60 * 60 * 1000).toISOString(),
         },
       ];
 
       for (const t of hrTasksSeed) {
         await admin.from("hr_task_submissions").upsert(t, { onConflict: "internship_id,task_number" });
       }
+    }
+
+    // Initialize sequential 4 Software Internship tasks if Software internship
+    if (programType === "software" && internshipRecord?.id) {
+      await admin.rpc("initialize_software_tasks_for_internship", {
+        _internship_id: String(internshipRecord.id),
+      });
     }
 
     // Load user profile & auth email for documents/invoice/email

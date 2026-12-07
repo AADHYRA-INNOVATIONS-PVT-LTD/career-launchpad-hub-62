@@ -112,7 +112,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
     params.get("program") === "software" ? "software" : "hr";
 
   const [programType, setProgramType] = useState<ProgramType>(initialProgram);
-  const [planFees, setPlanFees] = useState<Record<ProgramType, number>>({ hr: 299, software: 4999 });
+  const [planFees, setPlanFees] = useState<Record<ProgramType, number>>({ hr: 299, software: 1 });
   const [hasVerifiedEnrollment, setHasVerifiedEnrollment] = useState<boolean>(embedded);
   const [checkingAccess, setCheckingAccess] = useState<boolean>(!embedded);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);

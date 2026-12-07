@@ -32,7 +32,7 @@ const AdminAnalytics = () => {
         supabase.from("course_categories").select("id, name"),
       ]);
 
-      const courseRev = (paymentsRes.data || []).filter(p => p.status === "completed").reduce((s, p) => s + (p.amount || 0), 0);
+      const courseRev = (paymentsRes.data || []).filter(p => p.status === "success" || p.status === "completed").reduce((s, p) => s + (p.amount || 0), 0);
       const projRev = (projPaymentsRes.data || []).filter(p => p.status === "completed").reduce((s, p) => s + (p.amount || 0), 0);
 
       setKpis({
