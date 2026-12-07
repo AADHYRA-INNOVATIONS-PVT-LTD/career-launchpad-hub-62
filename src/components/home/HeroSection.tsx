@@ -43,7 +43,7 @@ const HeroSection = () => {
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </Button>
             </a>
-            <Link to="/internships" className="w-full sm:w-auto">
+            <Link to="/internships/enroll" className="w-full sm:w-auto">
               <Button variant="heroOutline" size="lg" className="w-full rounded-full sm:w-auto">
                 Apply Now
               </Button>
