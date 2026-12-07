@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -86,6 +87,8 @@ import HRProjectDashboardPage from "./pages/dashboard/HRProjectDashboardPage";
 import HRStudentProjectsPage from "./pages/dashboard/HRStudentProjectsPage";
 import StudentProjectDashboard from "./pages/dashboard/StudentProjectDashboard";
 import SoftwareInternDashboard from "./pages/dashboard/SoftwareInternDashboard";
+import SoftwareTasksPage from "./pages/dashboard/SoftwareTasksPage";
+import SoftwareTaskDetailPage from "./pages/dashboard/SoftwareTaskDetailPage";
 import StudentProjectPaymentPage from "./pages/StudentProjectPaymentPage";
 import FreelancerDashboard from "./pages/freelancer/FreelancerDashboard";
 import PatientDashboardHome from "./pages/dashboard/PatientDashboard";
@@ -115,6 +118,7 @@ import AdminInternshipsPage from "./pages/admin/AdminInternshipsPage";
 import AdminRecruitmentPage from "./pages/admin/AdminRecruitmentPage";
 import AdminPartnersPage from "./pages/admin/AdminPartnersPage";
 import AdminTrainingPage from "./pages/admin/AdminTrainingPage";
+const AdminSoftwareTasksPage = lazy(() => import("./pages/admin/AdminSoftwareTasksPage"));
 import AdminEmailsPage from "./pages/admin/AdminEmailsPage";
 import AdminSheetsSyncPage from "./pages/admin/AdminSheetsSyncPage";
 import AdminReportsPage from "./pages/admin/AdminReportsPage";
@@ -222,6 +226,10 @@ const App = () => (
             <Route path="/dashboard/software" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout role="software_intern" /></ProtectedRoute>}>
               <Route index element={<SoftwareInternDashboard />} />
             </Route>
+            <Route path="/dashboard/software-tasks" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout role="software_intern" /></ProtectedRoute>}>
+              <Route index element={<SoftwareTasksPage />} />
+              <Route path=":taskNumber" element={<SoftwareTaskDetailPage />} />
+            </Route>
 
             {/* Student Project Portal */}
             <Route path="/project-dashboard" element={<ProtectedRoute roles={['student', 'admin']}><DashboardLayout role="student_project" /></ProtectedRoute>}>
@@ -279,6 +287,14 @@ const App = () => (
               <Route path="analytics" element={<AdminAnalytics />} />
               <Route path="hr" element={<AdminInternshipsPage programType="hr" />} />
               <Route path="software" element={<AdminInternshipsPage programType="software" />} />
+              <Route
+                path="software-tasks"
+                element={
+                  <Suspense fallback={<div className="p-8 text-sm text-muted-foreground">Loading evaluator workspace...</div>}>
+                    <AdminSoftwareTasksPage />
+                  </Suspense>
+                }
+              />
               <Route path="recruitment" element={<AdminRecruitmentPage />} />
               <Route path="partners" element={<AdminPartnersPage />} />
               <Route path="training" element={<AdminTrainingPage />} />

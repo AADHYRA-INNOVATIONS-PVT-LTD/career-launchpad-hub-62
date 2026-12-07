@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,8 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { fetchHrWorkspaceData, fetchUserInternshipByProgram, untypedSupabase } from "@/lib/internshipDb";
+import { fetchHrWorkspaceData, fetchUserInternshipByProgram, fetchUserInternships, untypedSupabase } from "@/lib/internshipDb";
+import { computeHrUnlockState, HR_WORKSPACE_UPDATED_EVENT } from "@/lib/hrChatbotGuide";
 import {
   countTask4Progress,
   fetchHrStudentProjects,
@@ -152,9 +153,10 @@ const formatTaskCountdown = (dueAt?: string | null, now = Date.now()) => {
 };
 
 const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) => {
-  const { user, profile } = useAuth();
+  const { user, profile, isAdmin } = useAuth();
   const [loading, setLoading] = useState(true);
   const [internship, setInternship] = useState<InternshipRecord | null>(null);
+  const [softwareOnlyRedirect, setSoftwareOnlyRedirect] = useState(false);
   const [tasks, setTasks] = useState<HrTaskSubmission[]>([]);
   const [candidates, setCandidates] = useState<CandidateRecord[]>([]);
   const [task3Selection, setTask3Selection] = useState<Task3Selection | null>(null);
@@ -234,6 +236,14 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
     try {
       const intern = await fetchUserInternshipByProgram(user.id, "hr");
       setInternship(intern);
+      if (!intern && !isAdmin) {
+        const allInterns = await fetchUserInternships(user.id);
+        const hasSw = allInterns.some((i) => i.program_type === "software" && (i.status === "active" || i.status === "completed"));
+        if (hasSw) {
+          setSoftwareOnlyRedirect(true);
+          return;
+        }
+      }
       if (intern) {
         const [data, studentPrjs] = await Promise.all([
           fetchHrWorkspaceData(user.id, intern.id),
@@ -253,10 +263,11 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
         const studentPrjs = await fetchHrStudentProjects({ hrInternId: user.id });
         setStudentProjects(studentPrjs);
       }
+      window.dispatchEvent(new CustomEvent(HR_WORKSPACE_UPDATED_EVENT));
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, isAdmin]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -280,33 +291,30 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
   const task1Candidates = candidates.filter((c) => c.task_number === 1);
   const task2Candidates = candidates.filter((c) => c.task_number === 2);
 
-  const task1ApprovedOnboarded = task1Candidates.filter(
-    (c) => c.verification_status === "onboarded" || c.verification_status === "verified" || c.onboarding_status === "onboarded",
-  ).length;
-  const task2ApprovedOnboarded = task2Candidates.filter(
-    (c) => c.verification_status === "onboarded" || c.verification_status === "verified" || c.onboarding_status === "onboarded",
-  ).length;
-
   const task1Record = tasks.find((t) => t.task_number === 1);
   const task2Record = tasks.find((t) => t.task_number === 2);
   const task3Record = tasks.find((t) => t.task_number === 3);
   const task4Record = tasks.find((t) => t.task_number === 4);
 
-  // Strict sequential unlocking
-  const task1Completed = task1ApprovedOnboarded >= 2 || task1Record?.status === "approved";
-  const task2Unlocked = Boolean(internship) && task1Completed;
-  const task2Completed = task2ApprovedOnboarded >= 8 || task2Record?.status === "approved";
-  const task3Unlocked = Boolean(internship) && task2Completed;
-
-  const verifiedInterviewersCount = interviewers.filter((i) => i.verification_status === "verified").length;
-  const verifiedProjectsCount = projects.filter((p) => p.verification_status === "verified").length;
-  const onboardedClientsCount = clients.filter((c) => c.onboarding_status === "onboarded").length;
-
-  const task3Completed =
-    task3Record?.status === "approved" ||
-    (task3Selection?.selected_option === "working_project" && verifiedProjectsCount >= 1) ||
-    (task3Selection?.selected_option === "recruit_interviewers" && verifiedInterviewersCount >= 80) ||
-    (task3Selection?.selected_option === "client_onboarding" && onboardedClientsCount >= 1);
+  const {
+    task1ApprovedOnboarded,
+    task2ApprovedOnboarded,
+    task1Completed,
+    task2Unlocked,
+    task2Completed,
+    task3Unlocked,
+    task3Completed,
+    verifiedInterviewersCount,
+  } = computeHrUnlockState({
+    isLoggedIn: Boolean(user),
+    internship,
+    tasks,
+    candidates,
+    task3Selection,
+    projects,
+    interviewers,
+    clients,
+  });
 
   const task4Unlocked = Boolean(internship) && task3Completed;
   const task4Progress = countTask4Progress(studentProjects);
@@ -609,6 +617,10 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
+  }
+
+  if (softwareOnlyRedirect) {
+    return <Navigate to={defaultTab === "tasks" ? "/dashboard/software-tasks" : "/dashboard/software"} replace />;
   }
 
   return (

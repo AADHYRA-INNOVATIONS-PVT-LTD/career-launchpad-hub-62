@@ -321,6 +321,13 @@ export async function activateVerifiedOrder(
       }
     }
 
+    // Initialize sequential 6 Software Internship tasks if Software internship
+    if (programType === "software" && internshipRecord?.id) {
+      await admin.rpc("initialize_software_tasks_for_internship", {
+        _internship_id: String(internshipRecord.id),
+      });
+    }
+
     // Load user profile & auth email for documents/invoice/email
     const [{ data: profile }, { data: authUserRes }] = await Promise.all([
       admin.from("profiles").select("full_name, mobile, qualification").eq("user_id", payment.user_id).maybeSingle(),
