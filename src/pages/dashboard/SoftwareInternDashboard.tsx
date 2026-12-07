@@ -39,8 +39,26 @@ import type {
   InvoiceRecord,
   SessionAttendance,
   TrainingSession,
+  HrStudentProject,
 } from "@/types/internship";
 import { InternDocumentsPanel } from "@/components/internship/InternDocumentsPanel";
+import { fetchAllStudentProjects, STUDENT_PROJECTS_UPDATED_EVENT, updateStudentProjectWorkStatus } from "@/lib/studentProjectsStore";
+
+const normalizedRef = (value: string | null | undefined) => (value || "").trim().toLowerCase();
+const onlyDigits = (value: string | null | undefined) => (value || "").replace(/\D/g, "");
+
+const projectAssignedToIntern = (project: HrStudentProject, identifiers: string[]) => {
+  const assigned = normalizedRef(project.assigned_software_intern_ref);
+  if (!assigned) return false;
+  if (identifiers.some((identifier) => normalizedRef(identifier) === assigned)) return true;
+
+  const assignedDigits = onlyDigits(assigned);
+  return assignedDigits.length >= 10 && identifiers.some((identifier) => {
+    const identifierDigits = onlyDigits(identifier);
+    return identifierDigits.length >= 10 &&
+      (identifierDigits.endsWith(assignedDigits.slice(-10)) || assignedDigits.endsWith(identifierDigits.slice(-10)));
+  });
+};
 
 interface CertLite {
   id: string;
@@ -81,7 +99,9 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
   const [documents, setDocuments] = useState<InternDocument[]>([]);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [certificates, setCertificates] = useState<CertLite[]>([]);
+  const [hrAssignedProjects, setHrAssignedProjects] = useState<HrStudentProject[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [savingProjectStatus, setSavingProjectStatus] = useState<string | null>(null);
 
   const [assignmentInputs, setAssignmentInputs] = useState<Record<string, { repo_url: string; notes: string }>>({});
   const [projectForm, setProjectForm] = useState({
@@ -99,6 +119,9 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     try {
       const intern = await fetchUserInternshipByProgram(user.id, "software");
       setInternship(intern);
+      const identifiers = [user.id, user.email, profile?.mobile, intern?.intern_code].filter((value): value is string => Boolean(value));
+      const studentProjects = await fetchAllStudentProjects();
+      setHrAssignedProjects(studentProjects.filter((project) => projectAssignedToIntern(project, identifiers)));
       if (intern) {
         const data = await fetchSoftwareWorkspaceData(user.id, intern.id);
         setSessions(data.sessions);
@@ -113,10 +136,17 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, profile?.mobile]);
 
   useEffect(() => {
     void loadWorkspace();
+    const onProjectsUpdated = () => void loadWorkspace();
+    window.addEventListener(STUDENT_PROJECTS_UPDATED_EVENT, onProjectsUpdated);
+    window.addEventListener("storage", onProjectsUpdated);
+    return () => {
+      window.removeEventListener(STUDENT_PROJECTS_UPDATED_EVENT, onProjectsUpdated);
+      window.removeEventListener("storage", onProjectsUpdated);
+    };
   }, [loadWorkspace]);
 
   const handleSubmitAssignment = async (assignmentId: string) => {
@@ -180,6 +210,19 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     }
   };
 
+  const handleProjectWorkStatus = async (project: HrStudentProject, workStatus: NonNullable<HrStudentProject["work_status"]>) => {
+    setSavingProjectStatus(project.project_code);
+    try {
+      const updated = await updateStudentProjectWorkStatus({ projectCode: project.project_code, workStatus });
+      setHrAssignedProjects((current) => current.map((item) => item.project_code === updated.project_code ? updated : item));
+      toast.success(`Project ${project.project_code} marked ${workStatus.replace(/_/g, " ")}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update project status.");
+    } finally {
+      setSavingProjectStatus(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -211,6 +254,11 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
   const attendancePct = sessions.length > 0 ? Math.round((presentCount / sessions.length) * 100) : 0;
   const submittedCount = submissions.length;
   const verifiedProjects = projects.filter((p) => p.verification_status === "verified").length;
+  const allAssignmentsSubmitted =
+    assignments.length > 0 && assignments.every((a) => submissions.some((s) => s.assignment_id === a.id));
+  const allSoftwareTasksCompleted =
+    internship.status === "completed" ||
+    (allAssignmentsSubmitted && verifiedProjects > 0);
   const overallProgress = Math.min(
     100,
     Math.round(
@@ -260,6 +308,7 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
           <TabsTrigger value="sessions">Live Sessions ({sessions.length})</TabsTrigger>
           <TabsTrigger value="attendance">Attendance ({attendancePct}%)</TabsTrigger>
           <TabsTrigger value="assignments">Assignments ({submittedCount}/{assignments.length})</TabsTrigger>
+          <TabsTrigger value="hr-projects">HR Projects ({hrAssignedProjects.length})</TabsTrigger>
           <TabsTrigger value="projects">Projects ({projects.length})</TabsTrigger>
           <TabsTrigger value="documents">Documents & Certificate</TabsTrigger>
         </TabsList>
@@ -456,6 +505,54 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
         </TabsContent>
 
         {/* Project-Based Learning */}
+        <TabsContent value="hr-projects" className="space-y-4">
+          {hrAssignedProjects.length === 0 ? (
+            <Card><CardContent className="py-10 text-center text-muted-foreground">No Task 4 projects have been assigned to your Software Intern ID, email, or mobile number.</CardContent></Card>
+          ) : hrAssignedProjects.map((project) => (
+            <Card key={project.id} className="shadow-card">
+              <CardHeader>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <Badge variant="secondary" className="mb-2 font-mono">{project.project_code}</Badge>
+                    <CardTitle className="text-base">{project.project_title}</CardTitle>
+                    <CardDescription>{project.project_description}</CardDescription>
+                  </div>
+                  <Badge className="bg-healthcare text-white">
+                    {project.payment_status === "fully_paid" ? "Payment verified" : "Advance verified"} · {project.work_status?.replace(/_/g, " ") || "not started"}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
+                <p><span className="text-xs text-muted-foreground">{project.project_category === "company" ? "Company" : project.project_category === "individual_client" ? "Client" : "Student"}</span><br /><strong>{project.contact_name || project.student_name}</strong></p>
+                {project.project_category === "college_student" && <p><span className="text-xs text-muted-foreground">College</span><br /><strong>{project.college}</strong></p>}
+                {project.mobile && <p><span className="text-xs text-muted-foreground">Contact mobile</span><br /><strong>{project.mobile}</strong></p>}
+                {project.contact_email && <p><span className="text-xs text-muted-foreground">Contact email</span><br /><strong>{project.contact_email}</strong></p>}
+                <p><span className="text-xs text-muted-foreground">Project fee</span><br /><strong>₹{project.amount_inr.toLocaleString("en-IN")}</strong></p>
+                <p><span className="text-xs text-muted-foreground">Deadline</span><br /><strong>{project.duration_days || 3} days</strong></p>
+                {project.address && <p className="sm:col-span-2"><span className="text-xs text-muted-foreground">Address</span><br /><strong>{project.address}</strong></p>}
+                {project.requirements && <p className="sm:col-span-2"><span className="text-xs text-muted-foreground">Requirements</span><br />{project.requirements}</p>}
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-2 border-t pt-3">
+                  <span className="text-xs text-muted-foreground">Project progress:</span>
+                  <select
+                    value={project.work_status || "not_started"}
+                    disabled={savingProjectStatus === project.project_code}
+                    onChange={(event) => void handleProjectWorkStatus(project, event.target.value as NonNullable<HrStudentProject["work_status"]>)}
+                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="not_started">Not started</option>
+                    <option value="in_progress">In progress</option>
+                    <option value="under_review">Under review</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                  {savingProjectStatus === project.project_code && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+                  {project.work_status_updated_at && <span className="text-xs text-muted-foreground">Updated {new Date(project.work_status_updated_at).toLocaleString("en-IN")}</span>}
+                  {project.work_status_note && <span className="w-full text-xs text-muted-foreground">{project.work_status_note}</span>}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </TabsContent>
+
         <TabsContent value="projects" className="space-y-6">
           <Card className="shadow-card">
             <CardHeader>
@@ -533,6 +630,9 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
             documents={documents}
             invoices={invoices}
             certificates={certificates}
+            allTasksCompleted={allSoftwareTasksCompleted}
+            completionCategory="internship"
+            pendingTasksSummary={`Submit all assignments (${submittedCount}/${assignments.length}) and get at least 1 project verified (${verifiedProjects} verified) to unlock.`}
           />
         </TabsContent>
       </Tabs>

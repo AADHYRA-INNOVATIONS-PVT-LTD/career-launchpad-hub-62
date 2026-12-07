@@ -18,6 +18,7 @@ import {
   FileText,
   IdCard,
   Lock,
+  Loader2,
   Receipt,
   ShieldCheck,
   Trash2,
@@ -26,7 +27,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type ProgramType } from "@/types/internship";
-import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram } from "@/lib/internshipDb";
+import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram, untypedSupabase } from "@/lib/internshipDb";
 import { downloadIdCardPdf, downloadInvoicePdf, downloadOfferLetterPdf } from "@/lib/pdfGenerators";
 import aadhyraLogo from "@/assets/aadhyra-logo.png";
 
@@ -37,6 +38,8 @@ interface EnrollDraft {
   qualification?: string;
   college?: string;
   city?: string;
+  address?: string;
+  blood_group?: string;
   programType?: ProgramType;
   courseName?: string;
   startDate?: string;
@@ -113,8 +116,9 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
 
   const [programType, setProgramType] = useState<ProgramType>(initialProgram);
   const [planFees, setPlanFees] = useState<Record<ProgramType, number>>({ hr: 299, software: 4999 });
-  const [hasVerifiedEnrollment, setHasVerifiedEnrollment] = useState<boolean>(embedded);
-  const [checkingAccess, setCheckingAccess] = useState<boolean>(!embedded);
+  const [hasVerifiedEnrollment, setHasVerifiedEnrollment] = useState(false);
+  const [verifiedProgramType, setVerifiedProgramType] = useState<ProgramType | null>(null);
+  const [checkingAccess, setCheckingAccess] = useState(true);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [photoName, setPhotoName] = useState<string>("");
 
@@ -126,6 +130,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
     qualification: "",
     college: "",
     city: "",
+    address: "",
     course_name: SOFTWARE_INTERNSHIP_COURSES[0].label,
     blood_group: "",
     intern_code: "",
@@ -135,7 +140,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
     invoice_number: `INV-${Date.now().toString().slice(-6)}`,
     amount_inr: String(INTERNSHIP_CATALOG[initialProgram].feeInr),
     payment_mode: "Online / Razorpay",
-    payment_status: "SUCCESS",
+    payment_status: "PENDING",
     payment_id: "",
   });
 
@@ -150,12 +155,11 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
           ? "software"
           : params.get("program") === "hr"
           ? "hr"
+          : embedded
+          ? initialProgram
           : draft.programType || "hr";
 
       setProgramType(resolvedProgram);
-      if (draft.paymentId) {
-        setHasVerifiedEnrollment(true);
-      }
       const start = draft.startDate || todayIso;
       const end = draft.endDate || addDaysIso(start, INTERNSHIP_CATALOG[resolvedProgram].durationDays);
 
@@ -167,18 +171,19 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
         qualification: draft.qualification || prev.qualification,
         college: draft.college || prev.college,
         city: draft.city || prev.city,
+        address: draft.address || prev.address,
+        blood_group: draft.blood_group || prev.blood_group,
         course_name: draft.courseName || prev.course_name,
         intern_code: draft.internCode || prev.intern_code,
         batch_name: draft.batchName || (resolvedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
         start_date: start,
         valid_until: end,
         amount_inr: String(draft.feeInr ?? INTERNSHIP_CATALOG[resolvedProgram].feeInr),
-        payment_id: draft.paymentId || prev.payment_id,
       }));
     } catch {
       // Ignore malformed draft
     }
-  }, [params, todayIso]);
+  }, [params, todayIso, embedded]);
 
   // Load authoritative plan fees + user profile / active internship if logged in
   useEffect(() => {
@@ -193,40 +198,70 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
   }, []);
 
   useEffect(() => {
-    if (!user && !profile) {
+    let cancelled = false;
+    setCheckingAccess(true);
+
+    if (!user) {
+      if (embedded) {
+        setHasVerifiedEnrollment(false);
+        setVerifiedProgramType(null);
+        setDetails((prev) => ({ ...prev, payment_status: "PENDING", payment_id: "" }));
+      }
       setCheckingAccess(false);
-      return;
+      return () => { cancelled = true; };
     }
+
     setDetails((prev) => ({
       ...prev,
       full_name: prev.full_name || profile?.full_name || "",
-      email: prev.email || user?.email || "",
+      email: prev.email || user.email || "",
       mobile: prev.mobile || profile?.mobile || "",
       qualification: prev.qualification || profile?.qualification || "",
     }));
 
-    if (user) {
-      (async () => {
-        try {
-          const active = await fetchUserInternshipByProgram(user.id, programType);
-          if (active) {
-            setHasVerifiedEnrollment(true);
-            setDetails((prev) => ({
-              ...prev,
-              intern_code: active.intern_code || prev.intern_code,
-              batch_name: active.batch_name || prev.batch_name,
-              start_date: active.start_date || prev.start_date,
-              valid_until: active.end_date || prev.valid_until,
-            }));
-          }
-        } finally {
-          setCheckingAccess(false);
+    void (async () => {
+      try {
+        const active = await fetchUserInternshipByProgram(user.id, programType);
+        const paymentVerified = Boolean(active && ["active", "completed"].includes(active.status));
+        let paymentDetails: { amount?: number; razorpay_payment_id?: string | null } | null = null;
+        if (paymentVerified && active?.enrollment_id) {
+          const { data } = await untypedSupabase
+            .from("course_payments")
+            .select("amount, razorpay_payment_id")
+            .eq("user_id", user.id)
+            .eq("enrollment_id", active.enrollment_id)
+            .eq("status", "completed")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          paymentDetails = data;
         }
-      })();
-    } else {
-      setCheckingAccess(false);
-    }
-  }, [user, profile, programType]);
+        if (cancelled) return;
+
+        setHasVerifiedEnrollment(paymentVerified);
+        setVerifiedProgramType(paymentVerified ? programType : null);
+        setDetails((prev) => ({
+          ...prev,
+          payment_status: paymentVerified ? "SUCCESS" : "PENDING",
+          payment_id: paymentDetails?.razorpay_payment_id || "",
+          amount_inr: paymentDetails?.amount ? String(paymentDetails.amount) : prev.amount_inr,
+          intern_code: active?.intern_code || prev.intern_code,
+          batch_name: active?.batch_name || prev.batch_name,
+          start_date: active?.start_date || prev.start_date,
+          valid_until: active?.end_date || prev.valid_until,
+        }));
+      } catch {
+        if (cancelled) return;
+        setHasVerifiedEnrollment(false);
+        setVerifiedProgramType(null);
+        setDetails((prev) => ({ ...prev, payment_status: "PENDING", payment_id: "" }));
+      } finally {
+        if (!cancelled) setCheckingAccess(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [user, profile, programType, embedded]);
 
   const handleProgramChange = (nextProgram: ProgramType) => {
     setProgramType(nextProgram);
@@ -273,8 +308,13 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
 
   const resolvedAmount = Number(details.amount_inr) > 0 ? Number(details.amount_inr) : INTERNSHIP_CATALOG[programType].feeInr;
   const spec = INTERNSHIP_CATALOG[programType];
+  const accessGranted = hasVerifiedEnrollment && verifiedProgramType === programType;
 
   const validateRequired = (requirePhoto: boolean) => {
+    if (!accessGranted) {
+      toast.error("Complete and verify your HR or Software internship payment to generate these documents.");
+      return false;
+    }
     if (!details.full_name.trim() || !details.mobile.trim()) {
       toast.error("Please enter Full Name and Mobile Number.");
       return false;
@@ -335,9 +375,9 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
     await handleDownloadBill();
   };
 
-  const handleDownloadOfferLetter = () => {
+  const handleDownloadOfferLetter = async () => {
     if (!validateRequired(false)) return;
-    downloadOfferLetterPdf({
+    await downloadOfferLetterPdf({
       docNumber: `OFR-${resolvedCode}`,
       internName: details.full_name.trim(),
       internCode: resolvedCode,
@@ -351,6 +391,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
       qualification: details.qualification.trim(),
       college: details.college.trim(),
       city: details.city.trim(),
+      address: details.address.trim(),
     });
     toast.success("Offer Letter PDF downloaded.");
   };
@@ -376,7 +417,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
             Upload your portrait photo, verify your enrollment details, and generate your official ID Card PDF & Fee Invoice Bill.
           </p>
         </div>
-        {(embedded || hasVerifiedEnrollment) && (
+        {accessGranted && (
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
               <Link to={programType === "hr" ? "/dashboard/hr" : "/dashboard/software"} className="gap-1.5">
@@ -390,7 +431,13 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
         )}
       </div>
 
-      {!embedded && !checkingAccess && !hasVerifiedEnrollment ? (
+      {checkingAccess ? (
+        <Card className="max-w-xl mx-auto border-primary/25 shadow-card">
+          <CardContent className="flex items-center justify-center gap-3 py-8 text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" /> Checking verified internship payment…
+          </CardContent>
+        </Card>
+      ) : !accessGranted ? (
         <Card className="max-w-xl mx-auto border-primary/25 shadow-card">
           <CardHeader className="text-center space-y-2">
             <div className="mx-auto h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center">
@@ -402,6 +449,18 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap justify-center gap-3">
+            <div className="w-full max-w-xs text-left">
+              <Label htmlFor="locked-internship-track">Internship track</Label>
+              <Select value={programType} onValueChange={(value) => handleProgramChange(value as ProgramType)}>
+                <SelectTrigger id="locked-internship-track" className="mt-1">
+                  <SelectValue placeholder="Choose a track" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="hr">HR Internship</SelectItem>
+                  <SelectItem value="software">Software Internship</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <Button asChild variant="accent">
               <Link to={`/internships/enroll?program=${programType}`}>Complete Enrollment & Payment</Link>
             </Button>
@@ -557,6 +616,15 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
                   className="mt-1"
                 />
               </div>
+              <div className="sm:col-span-2">
+                <Label>Address (for Offer Letter)</Label>
+                <Input
+                  value={details.address}
+                  onChange={(e) => setDetails({ ...details, address: e.target.value })}
+                  placeholder="Enter full residential address"
+                  className="mt-1"
+                />
+              </div>
               <div>
                 <Label>Assigned Intern ID</Label>
                 <Input
@@ -703,11 +771,6 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
                         <span className="font-heading font-bold text-2xl text-[#0B245B]">{initials || "AI"}</span>
                       )}
                     </div>
-                    {details.blood_group && (
-                      <span className="text-[10px] font-semibold text-[#EA580C]">
-                        Blood: {details.blood_group}
-                      </span>
-                    )}
                   </div>
 
                   <div className="min-w-0 space-y-1 text-xs">
@@ -716,7 +779,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
                     </p>
                     <p className="font-semibold text-[11px] text-[#EA580C] uppercase">
                       {programType === "hr"
-                        ? "HR Internship Program (30 Days)"
+                        ? "HR Internship Program"
                         : `Software Intern — ${details.course_name}`}
                     </p>
                     <div className="pt-1 space-y-0.5 text-slate-700 dark:text-slate-300">
@@ -725,6 +788,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
                       <p><span className="text-muted-foreground">Valid Until:</span> {details.valid_until}</p>
                       {details.mobile && <p><span className="text-muted-foreground">Phone:</span> {details.mobile}</p>}
                       {details.city && <p><span className="text-muted-foreground">Location:</span> {details.city}</p>}
+                      {details.blood_group && <p><span className="text-muted-foreground">Blood Group:</span> {details.blood_group}</p>}
                     </div>
                   </div>
                 </div>

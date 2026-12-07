@@ -21,6 +21,9 @@ serve(async (req) => {
       course_id,
       college,
       city,
+      project_code,
+      payment_stage,
+      duration_months,
     } = body as {
       amount?: number;
       currency?: string;
@@ -32,6 +35,9 @@ serve(async (req) => {
       course_id?: string;
       college?: string;
       city?: string;
+      project_code?: string;
+      payment_stage?: "full" | "advance" | "balance";
+      duration_months?: number;
     };
 
     const keyId = Deno.env.get("RAZORPAY_KEY_ID")?.trim();
@@ -151,9 +157,9 @@ serve(async (req) => {
     }
 
     // -------------------------------------------------------------------------
-    // Branch 2: Internship / Course Enrollment Order Flow
+    // Branch 2: Project Portal Payment / Internship / Course Enrollment Flow
     // -------------------------------------------------------------------------
-    if (program_code || plan_code || course_id) {
+    if (project_code || program_code || plan_code || course_id) {
       const auth = await requireAuthenticatedUser(req);
       if (auth.error || !auth.user) {
         return jsonResponse({ error: auth.error || "Unauthorized user session" }, auth.status);
@@ -167,8 +173,67 @@ serve(async (req) => {
       let resolvedCourseId: string | null = null;
       let resolvedProgramType: "hr" | "software" | "course" = "course";
       let planTitle = "Program Enrollment";
+      let selectedDurationMonths: number | null = null;
+      let projectPayment: { id: string; project_code: string; stage: string } | null = null;
 
-      if (program_code || plan_code) {
+      if (project_code) {
+        const normalizedCode = project_code.trim().toUpperCase();
+        const stage = payment_stage;
+        if (!stage || !["full", "advance", "balance"].includes(stage)) {
+          return jsonResponse({ error: "Choose a valid project payment stage" }, 400);
+        }
+
+        const { data: project, error: projectError } = await admin
+          .from("hr_student_projects")
+          .select("id, project_code, project_category, student_user_id, project_portal_user_id, project_portal_account_id, amount_inr, advance_amount_inr, balance_amount_inr, payment_status")
+          .eq("project_code", normalizedCode)
+          .maybeSingle();
+
+        if (projectError || !project) {
+          return jsonResponse({ error: "Project code was not found" }, 404);
+        }
+
+        const expectedLoginPrefix = project.project_category === "college_student"
+          ? "STP-"
+          : project.project_category === "individual_client"
+            ? "CLP-"
+            : project.project_category === "company"
+              ? "CMP-"
+              : "";
+        const isCorrectPortalAccount = Boolean(
+          expectedLoginPrefix &&
+            project.project_portal_account_id?.toUpperCase().startsWith(expectedLoginPrefix),
+        );
+        const isLinkedProjectUser =
+          (project.project_portal_user_id === user.id && isCorrectPortalAccount) ||
+          (project.project_category === "college_student" && project.student_user_id === user.id);
+
+        if (!isLinkedProjectUser) {
+          return jsonResponse({
+            error: `This project must be linked to its ${expectedLoginPrefix || "matching"} project login ID before payment.`,
+          }, 403);
+        }
+
+        if (stage === "full") {
+          if (project.project_category !== "college_student" || project.payment_status !== "awaiting_payment") {
+            return jsonResponse({ error: "This project is not ready for full payment." }, 409);
+          }
+          resolvedAmountInr = Number(project.amount_inr);
+        } else if (stage === "advance") {
+          if (!["individual_client", "company"].includes(project.project_category) || project.payment_status !== "awaiting_advance") {
+            return jsonResponse({ error: "This project is not ready for its advance payment." }, 409);
+          }
+          resolvedAmountInr = Number(project.advance_amount_inr);
+        } else {
+          if (!["individual_client", "company"].includes(project.project_category) || !["advance_paid", "awaiting_balance"].includes(project.payment_status)) {
+            return jsonResponse({ error: "Verify the advance payment before paying the balance." }, 409);
+          }
+          resolvedAmountInr = Number(project.balance_amount_inr);
+        }
+
+        projectPayment = { id: project.id, project_code: project.project_code, stage };
+        planTitle = `${project.project_code} ${stage} payment`;
+      } else if (program_code || plan_code) {
         let planQuery = admin
           .from("internship_plans")
           .select("id, plan_code, name, fee_inr, duration_days, program:internship_programs!inner(id, code, course_id, name)")
@@ -191,6 +256,14 @@ serve(async (req) => {
         resolvedCourseId = prog?.course_id ?? null;
         resolvedProgramType = (prog?.code as "hr" | "software") || "software";
         planTitle = plan.name;
+
+        if (resolvedProgramType === "hr") {
+          const requestedMonths = Number(duration_months ?? 1);
+          if (!Number.isInteger(requestedMonths) || requestedMonths < 1 || requestedMonths > 6) {
+            return jsonResponse({ error: "HR internship duration must be between 1 and 6 months" }, 400);
+          }
+          selectedDurationMonths = requestedMonths;
+        }
 
         const { data: existingIntern } = await admin
           .from("internships")
@@ -224,6 +297,14 @@ serve(async (req) => {
 
       if (resolvedAmountInr < 1) {
         return jsonResponse({ error: "Invalid server price configuration" }, 400);
+      }
+
+      if (projectPayment && resolvedAmountInr < 2) {
+        return jsonResponse({
+          error: projectPayment.stage === "full"
+            ? "Razorpay project payments must be at least ₹2."
+            : "Set the client or company total fee to at least ₹4 so each 50% payment is at least ₹2.",
+        }, 400);
       }
 
       let enrollmentId: string | null = null;
@@ -273,7 +354,7 @@ serve(async (req) => {
       }
 
       const amountInPaise = Math.round(resolvedAmountInr * 100);
-      const orderReceipt = `ADH_${resolvedProgramType.toUpperCase()}_${Date.now()}`.slice(0, 40);
+      const orderReceipt = `${projectPayment ? "PRJ" : "ADH"}_${resolvedProgramType.toUpperCase()}_${Date.now()}`.slice(0, 40);
 
       const authHeader = btoa(`${keyId}:${keySecret}`);
       const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
@@ -291,6 +372,9 @@ serve(async (req) => {
             program_type: resolvedProgramType,
             plan_id: resolvedPlanId ?? "",
             enrollment_id: enrollmentId ?? "",
+            project_code: projectPayment ? String(projectPayment.project_code) : "",
+            payment_stage: projectPayment ? String(projectPayment.stage) : "",
+            duration_months: selectedDurationMonths ? String(selectedDurationMonths) : "",
           },
         }),
       });
@@ -320,9 +404,31 @@ serve(async (req) => {
           razorpay_order_id: order.id,
           status: "pending",
           idempotency_key: orderReceipt,
+          selected_duration_months: selectedDurationMonths,
         });
         if (payInsertErr) {
           throw new Error(`Could not record payment order: ${payInsertErr.message}`);
+        }
+      }
+
+      if (projectPayment) {
+        const projectOrderPatch: Record<string, unknown> = {
+          payment_order_id: order.id,
+          payment_order_stage: projectPayment.stage,
+          payment_reference: null,
+          payment_paid_at: null,
+        };
+        if (projectPayment.stage === "advance") projectOrderPatch.advance_order_id = order.id;
+        if (projectPayment.stage === "balance") projectOrderPatch.balance_order_id = order.id;
+        const { data: savedProjectOrder, error: projectOrderError } = await admin
+          .from("hr_student_projects")
+          .update(projectOrderPatch)
+          .eq("id", projectPayment.id)
+          .or(`project_portal_user_id.eq.${user.id},student_user_id.eq.${user.id}`)
+          .select("id")
+          .maybeSingle();
+        if (projectOrderError || !savedProjectOrder) {
+          throw projectOrderError || new Error("Could not save Razorpay order");
         }
       }
 
@@ -353,7 +459,7 @@ serve(async (req) => {
     const genericAmount = Number(clientAmount || 0);
     const amountInPaise = Math.round(genericAmount * 100);
     if (amountInPaise < 100) {
-      return jsonResponse({ error: "program_code, plan_code, course_id, or valid amount (>= 1 INR) is required" }, 400);
+      return jsonResponse({ error: "project_code, program_code, plan_code, course_id, or valid amount (>= 1 INR) is required" }, 400);
     }
 
     const authHeader = btoa(`${keyId}:${keySecret}`);

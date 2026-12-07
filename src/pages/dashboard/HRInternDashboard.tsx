@@ -17,7 +17,9 @@ import {
   CheckCircle2,
   Clock,
   Code2,
+  ExternalLink,
   FileCheck,
+  FolderPlus,
   Loader2,
   Lock,
   Plus,
@@ -30,9 +32,15 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { fetchHrWorkspaceData, fetchUserInternshipByProgram, untypedSupabase } from "@/lib/internshipDb";
+import {
+  countTask4Progress,
+  fetchHrStudentProjects,
+  STUDENT_PROJECTS_UPDATED_EVENT,
+} from "@/lib/studentProjectsStore";
 import type {
   CandidateRecord,
   ClientRecord,
+  HrStudentProject,
   HrTaskSubmission,
   InternDocument,
   InternshipProject,
@@ -71,7 +79,7 @@ const TASK1_STEPS = [
 
 const TASK2_STEPS = [
   "Identify eligible candidates interested in the HR Internship program.",
-  "Explain the 30-day HR Internship (₹299 enrollment) & career exposure.",
+  "Explain the selected 1–6 month HR Internship (₹299 enrollment) & career exposure.",
   "Collect complete candidate details (target: 8–10 paid HR interns).",
   "Conduct preliminary screening calls.",
   "Coordinate enrollment & payment verification with the recruitment team.",
@@ -130,6 +138,19 @@ const statusBadge = (status: string) => {
   }
 };
 
+const formatTaskCountdown = (dueAt?: string | null, now = Date.now()) => {
+  if (!dueAt) return "Timer starts now";
+  const remainingMs = new Date(dueAt).getTime() - now;
+  if (!Number.isFinite(remainingMs)) return "Deadline unavailable";
+  if (remainingMs <= 0) return "Deadline passed";
+  const totalSeconds = Math.floor(remainingMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return `${days}d ${hours}h ${minutes}m ${seconds}s remaining`;
+};
+
 const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) => {
   const { user, profile } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -140,12 +161,19 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
   const [projects, setProjects] = useState<InternshipProject[]>([]);
   const [interviewers, setInterviewers] = useState<InterviewerRecord[]>([]);
   const [clients, setClients] = useState<ClientRecord[]>([]);
+  const [studentProjects, setStudentProjects] = useState<HrStudentProject[]>([]);
   const [documents, setDocuments] = useState<InternDocument[]>([]);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [certificates, setCertificates] = useState<CertLite[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [clockNow, setClockNow] = useState(Date.now());
 
   const todayStr = new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const [task1Form, setTask1Form] = useState({
     full_name: "",
@@ -207,16 +235,23 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
       const intern = await fetchUserInternshipByProgram(user.id, "hr");
       setInternship(intern);
       if (intern) {
-        const data = await fetchHrWorkspaceData(user.id, intern.id);
+        const [data, studentPrjs] = await Promise.all([
+          fetchHrWorkspaceData(user.id, intern.id),
+          fetchHrStudentProjects({ internshipId: intern.id, hrInternId: user.id }),
+        ]);
         setTasks(data.tasks);
         setCandidates(data.candidates);
         setTask3Selection(data.task3Selection);
         setProjects(data.projects);
         setInterviewers(data.interviewers);
         setClients(data.clients);
+        setStudentProjects(studentPrjs);
         setDocuments(data.documents);
         setInvoices(data.invoices);
         setCertificates(data.certificates as CertLite[]);
+      } else {
+        const studentPrjs = await fetchHrStudentProjects({ hrInternId: user.id });
+        setStudentProjects(studentPrjs);
       }
     } finally {
       setLoading(false);
@@ -225,7 +260,19 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
 
   useEffect(() => {
     void loadWorkspace();
-  }, [loadWorkspace]);
+    const syncStudentProjects = () => {
+      void fetchHrStudentProjects({
+        internshipId: internship?.id ?? null,
+        hrInternId: user?.id ?? null,
+      }).then(setStudentProjects);
+    };
+    window.addEventListener(STUDENT_PROJECTS_UPDATED_EVENT, syncStudentProjects);
+    window.addEventListener("storage", syncStudentProjects);
+    return () => {
+      window.removeEventListener(STUDENT_PROJECTS_UPDATED_EVENT, syncStudentProjects);
+      window.removeEventListener("storage", syncStudentProjects);
+    };
+  }, [loadWorkspace, internship?.id, user?.id]);
 
   const hrRefId = internship?.intern_code || "PENDING-ENROLLMENT";
   const hrInternName = profile?.full_name || user?.email || "HR Intern";
@@ -243,6 +290,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
   const task1Record = tasks.find((t) => t.task_number === 1);
   const task2Record = tasks.find((t) => t.task_number === 2);
   const task3Record = tasks.find((t) => t.task_number === 3);
+  const task4Record = tasks.find((t) => t.task_number === 4);
 
   // Strict sequential unlocking
   const task1Completed = task1ApprovedOnboarded >= 2 || task1Record?.status === "approved";
@@ -260,8 +308,63 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
     (task3Selection?.selected_option === "recruit_interviewers" && verifiedInterviewersCount >= 80) ||
     (task3Selection?.selected_option === "client_onboarding" && onboardedClientsCount >= 1);
 
-  const completedTasksCount = [task1Completed, task2Completed, task3Completed].filter(Boolean).length;
-  const overallProgress = Math.round((completedTasksCount / 3) * 100);
+  const task4Unlocked = Boolean(internship) && task3Completed;
+  const task4Progress = countTask4Progress(studentProjects);
+  const task4Completed = task4Progress.isCompleted;
+
+  useEffect(() => {
+    if (!internship) return;
+
+    const timersToStart = [
+      { taskNumber: 2, unlocked: task2Unlocked, dueAt: task2Record?.due_at, durationDays: 10 },
+      { taskNumber: 3, unlocked: task3Unlocked, dueAt: task3Record?.due_at, durationDays: 5 },
+      { taskNumber: 4, unlocked: task4Unlocked, dueAt: task4Record?.due_at, durationDays: 10 },
+    ].filter((task) => task.unlocked && !task.dueAt);
+
+    if (timersToStart.length === 0) return;
+
+    let cancelled = false;
+    const startedAt = Date.now();
+    void Promise.all(
+      timersToStart.map(({ taskNumber, durationDays }) =>
+        untypedSupabase
+          .from("hr_task_submissions")
+          .update({ due_at: new Date(startedAt + durationDays * 24 * 60 * 60 * 1000).toISOString() })
+          .eq("internship_id", internship.id)
+          .eq("task_number", taskNumber)
+          .is("due_at", null)
+          .select("task_number"),
+      ),
+    )
+      .then(async (results) => {
+        const failed = results.find(({ error }) => error);
+        if (failed?.error) throw failed.error;
+        if (!cancelled && results.some(({ data }) => (data?.length ?? 0) > 0)) {
+          await loadWorkspace();
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          toast.error(error instanceof Error ? error.message : "Could not start the task countdown.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    internship?.id,
+    loadWorkspace,
+    task2Unlocked,
+    task2Record?.due_at,
+    task3Unlocked,
+    task3Record?.due_at,
+    task4Unlocked,
+    task4Record?.due_at,
+  ]);
+
+  const completedTasksCount = [task1Completed, task2Completed, task3Completed, task4Completed].filter(Boolean).length;
+  const overallProgress = Math.round((completedTasksCount / 4) * 100);
 
   const submitCandidate = async (taskNum: 1 | 2) => {
     if (!user || !internship) {
@@ -532,7 +635,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
       {!internship && (
         <Alert className="border-primary/30 bg-primary/5">
           <UserCheck className="h-4 w-4 text-primary" />
-          <AlertTitle>Enroll in 30-Day HR Internship (₹299) to Unlock Task Submissions</AlertTitle>
+          <AlertTitle>Enroll in an HR Internship (1–6 months · ₹299) to Unlock Task Submissions</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground mt-1">
             <span>
               Enroll now to activate your HR Reference ID, Offer Letter, ID Card, and unlock sequential task execution.
@@ -549,10 +652,10 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
         <CardContent className="pt-6 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">Overall Progress</span>
-            <span className="text-sm text-muted-foreground">{completedTasksCount} / 3 tasks completed</span>
+            <span className="text-sm text-muted-foreground">{completedTasksCount} / 4 tasks completed</span>
           </div>
           <Progress value={overallProgress} className="h-2.5" />
-          <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
             <div className={`p-2 rounded-lg border flex items-center gap-2 ${task1Completed ? "bg-healthcare/10 border-healthcare/30 text-healthcare" : "bg-primary/5 border-primary/30 text-primary"}`}>
               {task1Completed ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <Unlock className="h-4 w-4 shrink-0" />}
               <span className="font-medium truncate">Task 1 ({task1ApprovedOnboarded}/2)</span>
@@ -567,6 +670,10 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
               {!task3Unlocked ? <Lock className="h-4 w-4 shrink-0" /> : task3Completed ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <Unlock className="h-4 w-4 shrink-0" />}
               <span className="font-medium truncate">{task3Unlocked ? "Task 3: Active" : "Task 3: Locked"}</span>
             </div>
+            <div className={`p-2 rounded-lg border flex items-center gap-2 ${task4Completed ? "bg-healthcare/10 border-healthcare/30 text-healthcare" : "bg-primary/5 border-primary/30 text-primary"}`}>
+              {task4Completed ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <Unlock className="h-4 w-4 shrink-0" />}
+              <span className="font-medium truncate">Task 4 ({task4Progress.fullyPaidCount}/5)</span>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -579,6 +686,54 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
         </TabsList>
 
         <TabsContent value="tasks" className="space-y-6">
+          <div className="sticky top-0 z-20 overflow-hidden rounded-2xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-100 px-4 py-3 shadow-lg backdrop-blur dark:from-amber-950 dark:via-yellow-950/80 dark:to-orange-950">
+            <div className="relative flex items-center gap-3 sm:gap-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md">
+                <Sparkles className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="overflow-hidden" aria-hidden="true">
+                  <div className="stipend-marquee flex w-max items-center gap-10 whitespace-nowrap">
+                    {[0, 1].map((copy) => (
+                      <span key={copy} className="flex items-center gap-2 text-sm font-extrabold text-amber-950 dark:text-amber-100">
+                        <Sparkles className="h-4 w-4 text-orange-500" />
+                        Performance-based stipend opportunity: ₹10,000–₹15,000
+                        <span className="text-orange-500">✦</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
+                  Eligibility depends on task quality, deadline completion, and Admin approval.
+                </p>
+                <span className="sr-only">Performance-based stipend opportunity: ₹10,000–₹15,000. Eligibility depends on task quality, deadline completion, and Admin approval.</span>
+              </div>
+              <Badge className="hidden shrink-0 border-amber-500/30 bg-white/70 text-amber-900 shadow-sm sm:inline-flex dark:bg-amber-900 dark:text-amber-100">
+                Performance reward
+              </Badge>
+            </div>
+          </div>
+          <Card className="border-primary/20 bg-primary/[0.03] shadow-sm">
+            <CardContent className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+              {[
+                { label: "Task 1", task: task1Record, days: 5, unlocked: Boolean(internship) },
+                { label: "Task 2", task: task2Record, days: 10, unlocked: task2Unlocked },
+                { label: "Task 3", task: task3Record, days: 5, unlocked: task3Unlocked },
+                { label: "Task 4", task: task4Record, days: 10, unlocked: task4Unlocked },
+              ].map(({ label, task, days, unlocked }) => (
+                <div key={label} className="rounded-lg border bg-background/80 p-2.5">
+                  <p className="text-xs font-semibold">{unlocked ? label + " · " + days + " days allotted" : label + " · Locked"}</p>
+                  <p className="mt-1 text-xs tabular-nums text-primary">
+                    {!unlocked
+                      ? (label === "Task 1" ? "Enroll to unlock this timer" : "Complete the previous task to unlock")
+                      : task?.due_at
+                      ? `Due in ${formatTaskCountdown(task.due_at, clockNow)}`
+                      : "Timer starts now"}
+                  </p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
           {/* TASK 1 – 2 PAID SOFTWARE INTERNS */}
           <Card className={`shadow-card ${!task1Completed ? "border-2 border-primary" : "border-healthcare/40"}`}>
             <CardHeader>
@@ -591,6 +746,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                     <CardTitle className="text-lg">TASK 1 — Paid Software Intern Recruitment</CardTitle>
                     <div className="flex flex-wrap gap-2 mt-1.5">
                       <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 5 Days</Badge>
+                      <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">{formatTaskCountdown(task1Record?.due_at, clockNow)}</Badge>
                       <Badge variant="secondary" className="text-xs">Target: 2 Paid Software Interns</Badge>
                       <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">
                         {task1ApprovedOnboarded} / 2 Approved &amp; Onboarded
@@ -743,7 +899,8 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                     <div>
                       <CardTitle className="text-lg">TASK 2 — Paid HR Intern Recruitment</CardTitle>
                       <div className="flex flex-wrap gap-2 mt-1.5">
-                        <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 5 Days</Badge>
+                        <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 10 Days</Badge>
+                        <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">{formatTaskCountdown(task2Record?.due_at, clockNow)}</Badge>
                         <Badge variant="secondary" className="text-xs">Target: 8–10 Paid HR Interns</Badge>
                         <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">
                           {task2ApprovedOnboarded} / 8 Approved &amp; Onboarded
@@ -881,6 +1038,10 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                     </div>
                     <div>
                       <CardTitle className="text-lg">TASK 3 — Select Any One Option</CardTitle>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 5 Days</Badge>
+                        <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">{formatTaskCountdown(task3Record?.due_at, clockNow)}</Badge>
+                      </div>
                       <CardDescription>
                         Choose exactly ONE milestone: Working Project Submission, 100 Interviewers (80 verified), or Client Onboarding.
                       </CardDescription>
@@ -1039,6 +1200,95 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
               </CardContent>
             </Card>
           )}
+
+          {/* TASK 4 – STUDENT PROJECT ACQUISITION (5 MANDATORY) */}
+          <Card className={`shadow-card ${!task4Completed ? "border-2 border-primary" : "border-healthcare/40"}`}>
+            <CardHeader>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className={`h-10 w-10 rounded-full flex items-center justify-center font-bold shrink-0 ${task4Completed ? "bg-healthcare text-white" : "bg-primary text-primary-foreground"}`}>
+                    {task4Completed ? <CheckCircle2 className="h-5 w-5" /> : "4"}
+                  </div>
+                  <div>
+                    <CardTitle className="text-lg">TASK 4 — Student Project Acquisition (Minimum 5 Projects)</CardTitle>
+                    <div className="flex flex-wrap gap-2 mt-1.5">
+                      {task4Unlocked && <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 10 Days</Badge>}
+                      <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">
+                        {task4Unlocked ? formatTaskCountdown(task4Record?.due_at, clockNow) : "Complete Task 3 to unlock"}
+                      </Badge>
+                      <Badge variant="secondary" className="text-xs">Target: At Least 5 Paid Projects</Badge>
+                      <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">
+                        {task4Progress.fullyPaidCount} / 5 Verified ({task4Progress.submittedCount} Pending Review)
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+                {statusBadge(task4Completed ? "approved" : task4Progress.advancePaidCount > 0 ? "in_progress" : "pending")}
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              <div className="bg-muted/40 rounded-lg p-4 border text-sm space-y-2">
+                <p className="font-semibold">Objective: Register at least 5 student projects (₹4,000 / ₹6,000 / ₹9,000)</p>
+                <p className="text-xs text-muted-foreground">
+                  Register projects and verify payment proofs on the Registration page, or look up any Project ID and linked login details in the HR Project Dashboard. Once 5 student projects are verified as paid and Tasks 1–3 are complete, your Completion Certificate unlocks.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button asChild size="sm" className="gap-1.5">
+                    <Link to="/dashboard/hr/student-projects">
+                      <FolderPlus className="h-4 w-4" /> Open Student Project Registration Page
+                    </Link>
+                  </Button>
+                  <Button asChild size="sm" variant="outline" className="gap-1.5">
+                    <Link to="/dashboard/hr/project-dashboard">
+                      <FileCheck className="h-4 w-4" /> Open HR Project Dashboard
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+
+              {studentProjects.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-sm font-semibold">Student Projects Reflection ({studentProjects.length})</h4>
+                  {studentProjects.map((sp) => (
+                    <div key={sp.id} className="p-3 rounded-lg border flex flex-wrap justify-between items-center gap-2 text-xs bg-muted/20">
+                      <div>
+                        <p className="font-semibold text-sm">
+                          <span className="font-mono text-xs text-primary mr-2">{sp.project_code}</span>
+                          {sp.project_title}
+                        </p>
+                        <p className="text-muted-foreground">
+                          {sp.student_name} · {sp.college} · ₹{sp.amount_inr.toLocaleString("en-IN")} · {sp.duration_days || 3} days
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          className={
+                            sp.payment_status === "fully_paid"
+                              ? "bg-healthcare text-white"
+                              : sp.payment_status === "payment_submitted"
+                              ? "bg-amber-500 text-white"
+                              : sp.payment_status === "advance_paid"
+                              ? "bg-amber-500 text-white"
+                              : ""
+                          }
+                          variant={sp.payment_status === "awaiting_advance" ? "outline" : "default"}
+                        >
+                          {sp.payment_status === "fully_paid"
+                            ? "Paid · Verified"
+                            : sp.payment_status === "payment_submitted"
+                            ? "Screenshot Submitted · HR Review"
+                            : sp.payment_status === "advance_paid"
+                            ? "Advance Paid (50%)"
+                            : "Awaiting Payment"}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* PROFILE & TRAINING */}
@@ -1058,7 +1308,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
             <Card className="shadow-card">
               <CardHeader><CardTitle className="text-base">Performance-Based Stipend &amp; FTE Notice</CardTitle></CardHeader>
               <CardContent className="text-xs text-muted-foreground space-y-1">
-                <p>Stipend opportunity up to <strong>₹20,000–₹30,000</strong> and FTE conversion are strictly performance-based and merit-evaluated.</p>
+                <p>Stipend opportunity of <strong>₹10,000–₹15,000</strong> is performance-based and merit-evaluated.</p>
                 <p>Requires verified completion of sequential tasks and Admin approval.</p>
               </CardContent>
             </Card>
@@ -1091,6 +1341,9 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
               documents={documents}
               invoices={invoices}
               certificates={certificates}
+              allTasksCompleted={task1Completed && task2Completed && task3Completed && task4Completed}
+              completionCategory={task3Selection?.selected_option === "working_project" ? "project" : "internship"}
+              pendingTasksSummary={`Complete all 4 tasks including at least 5 paid student projects in Task 4 (${completedTasksCount}/4 completed).`}
             />
           ) : (
             <Card>

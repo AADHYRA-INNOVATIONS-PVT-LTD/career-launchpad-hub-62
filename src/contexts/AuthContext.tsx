@@ -57,7 +57,8 @@ export interface AuthContextType {
     fullName?: string,
     mobile?: string,
     roleOrReturnTo?: string,
-    returnToParam?: string
+    returnToParam?: string,
+    signupType?: 'student' | 'project_portal'
   ) => Promise<{ error: Error | null; alreadyRegistered?: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: (options?: { onSignedOut?: () => void }) => Promise<void>;
@@ -128,8 +129,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     try {
       localStorage.removeItem('pendingApplication');
+      sessionStorage.removeItem('aadhyra_portal_session_only');
     } catch (err) {
-      console.error('Error removing pendingApplication from localStorage:', err);
+      console.error('Error removing pendingApplication from storage:', err);
     }
 
     // Reset session-scoped profile caches
@@ -546,7 +548,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     fullName?: string,
     mobile?: string,
     roleOrReturnTo?: string,
-    returnToParam?: string
+    returnToParam?: string,
+    signupType?: 'student' | 'project_portal'
   ): Promise<{ error: Error | null; alreadyRegistered?: boolean }> => {
     try {
       let targetReturnTo = '/dashboard';
@@ -563,7 +566,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const userMetadata: Record<string, unknown> = {
         full_name: fullName?.trim() || '',
-        signup_type: 'student',
+        signup_type: signupType === 'project_portal' ? 'project_portal' : 'student',
       };
 
       const normalizedPhone = normalizeMobile(mobile);

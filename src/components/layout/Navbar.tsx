@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { getDisplayName } from "@/lib/displayName";
+import { isProjectPortalRestrictedUser } from "@/lib/projectAccountsStore";
 import { getRoleHome } from "@/lib/returnTo";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -102,7 +103,35 @@ const Navbar = () => {
 
   const { user, profile, roles, isStudent, loading, signOut, userRole } = useAuth();
 
+  const { data: hasHrInternship = false } = useQuery({
+    queryKey: ['navbar-hr-internship', user?.id],
+    queryFn: async () => {
+      if (!user) return false;
+      try {
+        const { data, error } = await supabase
+          .from('internships')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('program_type', 'hr')
+          .limit(1)
+          .maybeSingle();
+        if (error) return false;
+        return Boolean(data?.id);
+      } catch {
+        return false;
+      }
+    },
+    enabled: !!user,
+    retry: false,
+  });
+
+  const isProjectPortalMember = isProjectPortalRestrictedUser(user, roles);
+  const isHrPortalUser = !isProjectPortalMember && (hasHrInternship || location.pathname.startsWith('/dashboard/hr'));
+
   const getDashboardPath = () => {
+    if (isProjectPortalMember) {
+      return '/project-dashboard';
+    }
     if (userRole === 'freelancer') {
       return '/freelancer-dashboard';
     }
@@ -111,6 +140,9 @@ const Navbar = () => {
     }
     if (userRole === 'doctor') {
       return '/doctor-dashboard';
+    }
+    if (isHrPortalUser) {
+      return '/dashboard/hr';
     }
     return getRoleHome(roles);
   };
@@ -475,10 +507,10 @@ const Navbar = () => {
                       className="cursor-pointer flex items-center gap-2"
                     >
                       <LayoutDashboard className="h-4 w-4" />
-                      Dashboard
+                      {isProjectPortalMember ? "Project Dashboard" : isHrPortalUser ? "HR Dashboard" : "Dashboard"}
                     </Link>
                   </DropdownMenuItem>
-                  {(isStudent || roles.includes('student')) && (
+                  {(isStudent || roles.includes('student')) && !isProjectPortalMember && (
                     <DropdownMenuItem asChild>
                       <Link
                         to="/dashboard/profile"
@@ -518,6 +550,11 @@ const Navbar = () => {
                     <DropdownMenuItem asChild>
                       <Link to="/login" className="cursor-pointer">
                         Student Login
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                      <Link to="/project-login" className="cursor-pointer">
+                        Project Login
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
@@ -652,9 +689,9 @@ const Navbar = () => {
                   onClick={() => setIsMobileMenuOpen(false)}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-lg hover:bg-muted font-medium text-sm transition-colors"
                 >
-                  <LayoutDashboard className="h-4 w-4" /> Dashboard
+                  <LayoutDashboard className="h-4 w-4" /> {isProjectPortalMember ? "Project Dashboard" : isHrPortalUser ? "HR Dashboard" : "Dashboard"}
                 </Link>
-                {(isStudent || roles.includes('student')) && (
+                {(isStudent || roles.includes('student')) && !isProjectPortalMember && (
                   <Link
                     to="/dashboard/profile"
                     onClick={() => setIsMobileMenuOpen(false)}

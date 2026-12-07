@@ -56,6 +56,7 @@ export interface InternshipRecord {
   status: string;
   start_date: string | null;
   end_date: string | null;
+  duration_months?: number | null;
   mentor_name: string | null;
   stipend_status: string;
   fte_status: string;
@@ -314,20 +315,20 @@ export const INTERNSHIP_CATALOG: Record<ProgramType, ProgramCatalogSpec> = {
     code: "hr",
     planCode: "HR-30D",
     title: "HR Internship Program",
-    subtitle: "30-Day Practical HR & Talent Acquisition Track",
+    subtitle: "1–6 Month Practical HR & Talent Acquisition Track",
     feeInr: 299,
-    durationLabel: "30 Days",
+    durationLabel: "1–6 Months",
     durationDays: 30,
-    stipendSummary: "Performance-based stipend opportunity up to ₹20,000–₹30,000",
+    stipendSummary: "Performance-based stipend opportunity ₹10,000–₹15,000",
     fteSummary: "Performance-based FTE conversion opportunity",
     disclaimer:
-      "Stipend (up to ₹20,000–₹30,000) and Full-Time Employment (FTE) conversion are strictly performance-based and awarded solely upon verified milestone completion, evaluation, and admin approval.",
+      "The ₹10,000–₹15,000 stipend opportunity and Full-Time Employment (FTE) conversion are performance-based and depend on verified milestone completion, evaluation, and admin approval.",
     highlights: [
       "Structured HR training & onboarding orientation",
       "Recruitment fundamentals & sourcing workflows",
       "Candidate screening & duplicate-safe verification",
       "Talent acquisition & pipeline tracking",
-      "Practical HR exposure with 3 tracked milestones",
+      "Practical HR exposure with 4 tracked task milestones",
     ],
     deliverables: ["Official Offer Letter", "Digital Intern ID Card", "Verified Completion Certificate"],
   },
@@ -377,3 +378,82 @@ export const SOFTWARE_INTERNSHIP_COURSES: SoftwareCourseOption[] = [
   { id: "nursing-clinical", label: "Nursing Clinical", skills: "Patient Care, ICU, Emergency Care", duration: "6 Months" },
   { id: "content-writing", label: "Content Writing", skills: "Blog Writing, SEO Content, Copywriting", duration: "1 Month" },
 ];
+
+export const STUDENT_PROJECT_PRICE_OPTIONS = [4000, 6000, 9000] as const;
+export type StudentProjectPrice = 3000 | (typeof STUDENT_PROJECT_PRICE_OPTIONS)[number];
+export type StudentProjectPaymentStatus =
+  | "awaiting_payment"
+  | "payment_submitted"
+  | "payment_rejected"
+  | "awaiting_advance"
+  | "advance_submitted"
+  | "advance_paid"
+  | "awaiting_balance"
+  | "balance_submitted"
+  | "fully_paid";
+export type StudentProjectCategory = "college_student" | "individual_client" | "company";
+export type StudentProjectPaymentStage = "full" | "advance" | "balance";
+export type StudentProjectWorkStatus = "not_started" | "in_progress" | "under_review" | "completed";
+
+export interface HrStudentProject {
+  id: string;
+  project_code: string;
+  internship_id: string | null;
+  hr_intern_id: string | null;
+  hr_reference_id: string | null;
+  hr_intern_name: string | null;
+  hr_contact_email?: string | null;
+  project_category?: StudentProjectCategory;
+  project_portal_account_id?: string | null;
+  project_portal_user_id?: string | null;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  mobile?: string | null;
+  address?: string | null;
+  requirements?: string | null;
+  student_name: string;
+  college: string;
+  year: string;
+  project_title: string;
+  project_description: string;
+  wishes?: string | null;
+  duration_days?: number;
+  student_user_id?: string | null;
+  amount_inr: number;
+  advance_amount_inr: number;
+  balance_amount_inr: number;
+  payment_status: StudentProjectPaymentStatus;
+  advance_payment_id: string | null;
+  advance_proof_url: string | null;
+  advance_proof_name: string | null;
+  advance_paid_at: string | null;
+  balance_payment_id: string | null;
+  balance_proof_url: string | null;
+  balance_proof_name: string | null;
+  balance_paid_at: string | null;
+  payment_proof_url?: string | null;
+  payment_proof_name?: string | null;
+  payment_order_id?: string | null;
+  payment_order_stage?: StudentProjectPaymentStage | null;
+  payment_reference?: string | null;
+  payment_paid_at?: string | null;
+  payment_rejected_stage?: StudentProjectPaymentStage | null;
+  payment_rejection_note?: string | null;
+  payment_submitted_at?: string | null;
+  payment_verified_at?: string | null;
+  payment_verified_by?: string | null;
+  assigned_software_intern_ref?: string | null;
+  advance_order_id?: string | null;
+  advance_proof_submitted_at?: string | null;
+  advance_verified_at?: string | null;
+  advance_verified_by?: string | null;
+  balance_order_id?: string | null;
+  balance_proof_submitted_at?: string | null;
+  balance_verified_at?: string | null;
+  balance_verified_by?: string | null;
+  work_status?: StudentProjectWorkStatus;
+  work_status_note?: string | null;
+  work_status_updated_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
