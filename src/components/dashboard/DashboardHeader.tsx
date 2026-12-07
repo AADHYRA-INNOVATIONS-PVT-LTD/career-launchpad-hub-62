@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Menu, User, Bell, LogOut } from "lucide-react";
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useNavigate } from "react-router-dom";
 import type { PortalRole } from "@/components/dashboard/DashboardSidebar";
+import { fetchUserInternshipByProgram } from "@/lib/internshipDb";
 
 interface DashboardHeaderProps {
   title?: string;
@@ -19,14 +21,31 @@ interface DashboardHeaderProps {
 }
 
 const DashboardHeader = ({ title, role = "student", onMenuToggle }: DashboardHeaderProps) => {
-  const { profile, signOut } = useAuth();
+  const { user, profile, signOut } = useAuth();
+  const [hrDurationMonths, setHrDurationMonths] = useState<number | null>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    if (role !== "hr_intern" || !user?.id) {
+      setHrDurationMonths(null);
+      return () => { active = false; };
+    }
+    void fetchUserInternshipByProgram(user.id, "hr")
+      .then((internship) => {
+        if (active) setHrDurationMonths(internship?.duration_months ?? null);
+      })
+      .catch(() => {
+        if (active) setHrDurationMonths(null);
+      });
+    return () => { active = false; };
+  }, [role, user?.id]);
 
   const getContextLabel = () => {
     if (title?.toLowerCase().includes("admin")) return "System Administration";
     switch (role) {
       case "hr_intern":
-        return "AADHYRA INNOVATIONS (30-Day HR Internship)";
+        return `AADHYRA INNOVATIONS (${hrDurationMonths ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}` : "1–6 Months"} HR Internship)`;
       case "software_intern":
         return "AADHYRA INNOVATIONS (6-Month Software Internship)";
       case "patient":

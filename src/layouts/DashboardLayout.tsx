@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { isProjectPortalRestrictedUser } from "@/lib/projectAccountsStore";
 import DashboardSidebar, { type PortalRole } from "@/components/dashboard/DashboardSidebar";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import { Loader2 } from "lucide-react";
@@ -12,18 +13,26 @@ interface DashboardLayoutProps {
 
 const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { user, loading, isAdmin: userIsAdmin } = useAuth();
+  const { user, loading, isAdmin: userIsAdmin, roles } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
     if (!loading) {
       if (!user) {
-        navigate(isAdmin ? "/admin/login" : `/auth?role=${role === "hr_intern" || role === "software_intern" ? "student" : role}`);
+        navigate(
+          isAdmin
+            ? "/admin/login"
+            : role === "student_project"
+            ? "/project-login?returnTo=%2Fproject-dashboard"
+            : `/auth?role=${role === "hr_intern" || role === "software_intern" ? "student" : role}`,
+        );
       } else if (isAdmin && !userIsAdmin) {
         navigate("/dashboard");
+      } else if (!isAdmin && role !== "student_project" && isProjectPortalRestrictedUser(user, roles)) {
+        navigate("/project-dashboard", { replace: true });
       }
     }
-  }, [user, loading, isAdmin, userIsAdmin, navigate, role]);
+  }, [user, loading, isAdmin, userIsAdmin, roles, navigate, role]);
 
   if (loading) {
     return (
@@ -42,6 +51,8 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
         return "HR Intern Dashboard";
       case "software_intern":
         return "Software Intern Dashboard";
+      case "student_project":
+        return "Student Project Dashboard";
       case "doctor":
         return "Medical Practitioner Portal";
       case "patient":

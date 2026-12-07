@@ -33,13 +33,16 @@ serve(async (req) => {
     const user = userData.user;
 
     const body = await req.json();
-    const { program_code, plan_code, course_id, amount, college, city } = body as {
+    const { program_code, plan_code, course_id, amount, college, city, project_code, payment_stage, duration_months } = body as {
       program_code?: "hr" | "software";
       plan_code?: string;
       course_id?: string;
       amount?: number;
       college?: string;
       city?: string;
+      project_code?: string;
+      payment_stage?: "full" | "advance" | "balance";
+      duration_months?: number;
     };
 
     const admin = createServiceClient();
@@ -49,9 +52,67 @@ serve(async (req) => {
     let resolvedCourseId: string | null = null;
     let resolvedProgramType: "hr" | "software" | "course" = "course";
     let planTitle = "Program Enrollment";
+    let selectedDurationMonths: number | null = null;
+    let projectPayment: Record<string, unknown> | null = null;
 
     // Authoritative server-side price lookup (never trust client-sent amounts)
-    if (program_code || plan_code) {
+    if (project_code) {
+      const normalizedCode = project_code.trim().toUpperCase();
+      const stage = payment_stage;
+      if (!stage || !["full", "advance", "balance"].includes(stage)) {
+        throw new Error("Choose a valid project payment stage");
+      }
+      const { data: project, error: projectError } = await admin
+        .from("hr_student_projects")
+        .select("id, project_code, project_category, student_user_id, project_portal_user_id, project_portal_account_id, amount_inr, advance_amount_inr, balance_amount_inr, payment_status")
+        .eq("project_code", normalizedCode)
+        .maybeSingle();
+      if (projectError || !project) throw new Error("Project code was not found");
+      const expectedLoginPrefix = project.project_category === "college_student"
+        ? "STP-"
+        : project.project_category === "individual_client"
+          ? "CLP-"
+          : project.project_category === "company"
+            ? "CMP-"
+            : "";
+      const isCorrectPortalAccount = Boolean(expectedLoginPrefix &&
+        project.project_portal_account_id?.toUpperCase().startsWith(expectedLoginPrefix));
+      const isLinkedProjectUser = (project.project_portal_user_id === user.id && isCorrectPortalAccount) ||
+        (project.project_category === "college_student" && project.student_user_id === user.id);
+      if (!isLinkedProjectUser) {
+        return new Response(JSON.stringify({ error: `This project must be linked to its ${expectedLoginPrefix || "matching"} project login ID before payment.` }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 403,
+        });
+      }
+      if (stage === "full") {
+        if (project.project_category !== "college_student" || project.payment_status !== "awaiting_payment") {
+          return new Response(JSON.stringify({ error: "This project is not ready for full payment." }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 409,
+          });
+        }
+        resolvedAmountInr = Number(project.amount_inr);
+      } else if (stage === "advance") {
+        if (!["individual_client", "company"].includes(project.project_category) || project.payment_status !== "awaiting_advance") {
+          return new Response(JSON.stringify({ error: "This project is not ready for its advance payment." }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 409,
+          });
+        }
+        resolvedAmountInr = Number(project.advance_amount_inr);
+      } else {
+        if (!["individual_client", "company"].includes(project.project_category) || !["advance_paid", "awaiting_balance"].includes(project.payment_status)) {
+          return new Response(JSON.stringify({ error: "Verify the advance payment before paying the balance." }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 409,
+          });
+        }
+        resolvedAmountInr = Number(project.balance_amount_inr);
+      }
+      projectPayment = { id: project.id, project_code: project.project_code, stage };
+      planTitle = `${project.project_code} ${stage} payment`;
+    } else if (program_code || plan_code) {
       let planQuery = admin
         .from("internship_plans")
         .select("id, plan_code, name, fee_inr, duration_days, program:internship_programs!inner(id, code, course_id, name)")
@@ -77,6 +138,13 @@ serve(async (req) => {
       resolvedCourseId = prog?.course_id ?? null;
       resolvedProgramType = (prog?.code as "hr" | "software") || "software";
       planTitle = plan.name;
+      if (resolvedProgramType === "hr") {
+        const requestedMonths = Number(duration_months ?? 1);
+        if (!Number.isInteger(requestedMonths) || requestedMonths < 1 || requestedMonths > 6) {
+          throw new Error("HR internship duration must be between 1 and 6 months");
+        }
+        selectedDurationMonths = requestedMonths;
+      }
 
       // Duplicate active enrollment / internship guard
       const { data: existingIntern } = await admin
@@ -129,6 +197,11 @@ serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
         status: 400,
       });
+    }
+    if (projectPayment && resolvedAmountInr < 2) {
+      throw new Error(projectPayment.stage === "full"
+        ? "Razorpay project payments must be at least ₹2."
+        : "Set the client or company total fee to at least ₹4 so each 50% payment is at least ₹2.");
     }
 
     const keyId = Deno.env.get("RAZORPAY_KEY_ID");
@@ -191,7 +264,7 @@ serve(async (req) => {
     }
 
     const amountInPaise = Math.round(resolvedAmountInr * 100);
-    const receipt = `ADH_${resolvedProgramType.toUpperCase()}_${Date.now()}`.slice(0, 40);
+    const receipt = `${projectPayment ? "PRJ" : "ADH"}_${resolvedProgramType.toUpperCase()}_${Date.now()}`.slice(0, 40);
 
     const auth = btoa(`${keyId}:${keySecret}`);
     const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
@@ -209,6 +282,9 @@ serve(async (req) => {
           program_type: resolvedProgramType,
           plan_id: resolvedPlanId ?? "",
           enrollment_id: enrollmentId ?? "",
+          project_code: projectPayment ? String(projectPayment.project_code) : "",
+          payment_stage: projectPayment ? String(projectPayment.stage) : "",
+          duration_months: selectedDurationMonths ? String(selectedDurationMonths) : "",
         },
       }),
     });
@@ -232,7 +308,27 @@ serve(async (req) => {
         razorpay_order_id: order.id,
         status: "pending",
         idempotency_key: receipt,
+        selected_duration_months: selectedDurationMonths,
       });
+    }
+
+    if (projectPayment) {
+      const projectOrderPatch: Record<string, unknown> = {
+        payment_order_id: order.id,
+        payment_order_stage: projectPayment.stage,
+        payment_reference: null,
+        payment_paid_at: null,
+      };
+      if (projectPayment.stage === "advance") projectOrderPatch.advance_order_id = order.id;
+      if (projectPayment.stage === "balance") projectOrderPatch.balance_order_id = order.id;
+      const { data: savedProjectOrder, error: projectOrderError } = await admin
+        .from("hr_student_projects")
+        .update(projectOrderPatch)
+        .eq("id", projectPayment.id)
+        .or(`project_portal_user_id.eq.${user.id},student_user_id.eq.${user.id}`)
+        .select("id")
+        .maybeSingle();
+      if (projectOrderError || !savedProjectOrder) throw projectOrderError || new Error("Could not save Razorpay order");
     }
 
     await logAudit(admin, {

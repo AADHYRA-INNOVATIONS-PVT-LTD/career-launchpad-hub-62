@@ -129,6 +129,9 @@ const AdminInternshipsPage = ({ programType }: { programType: ProgramType }) => 
         programTitle: isHr ? "HR Internship Program (30 Days)" : "Software Internship Program (6 Months)",
         issueDate: new Date().toISOString().slice(0, 10),
         certificateType: "internship",
+        completionCategory: "internship",
+        startDate: row.start_date,
+        endDate: row.end_date,
       });
       await loadData();
     } catch (err) {

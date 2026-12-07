@@ -12,15 +12,34 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useAuth } from '@/contexts/AuthContext';
+import { setProjectPortalSessionOnly } from '@/lib/projectAccountsStore';
 import { sanitizeReturnTo } from '@/lib/returnTo';
 import { loginSchema, LoginFormData } from '@/lib/authSchemas';
 import { mapLoginError } from '@/lib/authErrors';
 import { supabase } from '@/integrations/supabase/client';
 
-export const LoginPage: React.FC = () => {
+export interface LoginPageProps {
+  defaultReturnTo?: string;
+  title?: string;
+  subtitle?: string;
+  signupPath?: string;
+  portalBanner?: string;
+  topSlot?: React.ReactNode;
+  portalMode?: boolean;
+}
+
+export const LoginPage: React.FC<LoginPageProps> = ({
+  defaultReturnTo = '/dashboard',
+  title = 'Welcome Back',
+  subtitle = 'Sign in to access your student portal and applications',
+  signupPath = '/signup',
+  portalBanner,
+  topSlot,
+  portalMode = false,
+}) => {
   const [searchParams] = useSearchParams();
-  const rawReturnTo = searchParams.get('returnTo') || searchParams.get('redirect') || '/dashboard';
-  const safeReturnTo = sanitizeReturnTo(rawReturnTo, '/dashboard');
+  const rawReturnTo = searchParams.get('returnTo') || searchParams.get('redirect') || defaultReturnTo;
+  const safeReturnTo = sanitizeReturnTo(rawReturnTo, defaultReturnTo);
 
   const { signIn, resendVerification } = useAuth();
 
@@ -145,6 +164,7 @@ export const LoginPage: React.FC = () => {
 
       // Success: Reset failure count and show "Signing you in..."
       // Do NOT navigate manually — PublicOnlyRoute redirects once user auth state is resolved.
+      setProjectPortalSessionOnly(portalMode);
       setFailureCount(0);
       setIsSigningIn(true);
     } catch {
@@ -181,13 +201,13 @@ export const LoginPage: React.FC = () => {
 
   return (
     <AuthShell
-      title="Welcome Back"
-      subtitle="Sign in to access your student portal and applications"
+      title={title}
+      subtitle={subtitle}
       footer={
         <div className="text-center text-sm text-muted-foreground">
           Don't have an account?{' '}
           <Link
-            to={`/signup?returnTo=${encodeURIComponent(safeReturnTo)}`}
+            to={`${signupPath}${signupPath.includes('?') ? '&' : '?'}returnTo=${encodeURIComponent(safeReturnTo)}`}
             className="font-medium text-primary hover:underline transition-colors"
           >
             Sign up
@@ -195,6 +215,15 @@ export const LoginPage: React.FC = () => {
         </div>
       }
     >
+      {topSlot}
+
+      {portalBanner && !programTitle && (
+        <div className="mb-5 p-3 rounded-xl bg-primary/10 border border-primary/20 text-xs text-foreground flex items-center gap-2.5 animate-in fade-in">
+          <GraduationCap className="h-4 w-4 text-primary shrink-0" />
+          <span>{portalBanner}</span>
+        </div>
+      )}
+
       {/* Internship Application Context Banner */}
       {programTitle && (
         <div className="mb-5 p-3 rounded-xl bg-primary/10 border border-primary/20 text-xs text-foreground flex items-center gap-2.5 animate-in fade-in">

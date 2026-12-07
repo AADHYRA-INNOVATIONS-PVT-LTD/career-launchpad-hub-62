@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Award, CreditCard, Download, FileText, IdCard, ShieldCheck } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Award, CreditCard, Download, Eye, FileText, IdCard, Lock, ShieldCheck } from "lucide-react";
 import type { InternDocument, InternshipRecord, InvoiceRecord, ProgramType } from "@/types/internship";
 import {
   downloadCertificatePdf,
@@ -10,6 +12,8 @@ import {
   downloadInvoicePdf,
   downloadOfferLetterPdf,
 } from "@/lib/pdfGenerators";
+import type { CertificateCategory, CertificateParams } from "@/lib/certificateTemplate";
+import { CertificatePreview } from "@/components/internship/CertificatePreview";
 
 interface CertificateLite {
   id: string;
@@ -28,6 +32,9 @@ interface InternDocumentsPanelProps {
   documents: InternDocument[];
   invoices: InvoiceRecord[];
   certificates: CertificateLite[];
+  allTasksCompleted?: boolean;
+  completionCategory?: CertificateCategory;
+  pendingTasksSummary?: string;
 }
 
 export const InternDocumentsPanel = ({
@@ -39,7 +46,11 @@ export const InternDocumentsPanel = ({
   documents,
   invoices,
   certificates,
+  allTasksCompleted = false,
+  completionCategory = "internship",
+  pendingTasksSummary,
 }: InternDocumentsPanelProps) => {
+  const [certPreviewOpen, setCertPreviewOpen] = useState(false);
   const offerDoc = documents.find((d) => d.doc_type === "offer_letter");
   const idCardDoc = documents.find((d) => d.doc_type === "id_card");
   const latestInvoice = invoices.find((inv) => inv.program_type === programType) || invoices[0];
@@ -47,6 +58,18 @@ export const InternDocumentsPanel = ({
 
   const internCode = internship.intern_code || (programType === "hr" ? "ADH-HR-2026" : "ADH-SW-2026");
   const programTitle = programType === "hr" ? "HR Internship Program (30 Days)" : "Software Internship Program (6 Months)";
+  const isCertificateUnlocked = Boolean(cert) || internship.status === "completed" || allTasksCompleted;
+
+  const certificateParams: CertificateParams = {
+    certificateId: cert?.certificate_id || `ADH-CERT-${internCode}`,
+    holderName: internName,
+    programTitle,
+    issueDate: cert?.issue_date || internship.end_date || new Date().toISOString().slice(0, 10),
+    certificateType: cert?.certificate_type || completionCategory,
+    completionCategory,
+    startDate: internship.start_date || internship.created_at,
+    endDate: internship.end_date || cert?.issue_date || new Date().toISOString().slice(0, 10),
+  };
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -77,6 +100,10 @@ export const InternDocumentsPanel = ({
                 startDate: internship.start_date || new Date().toISOString().slice(0, 10),
                 endDate: internship.end_date || new Date().toISOString().slice(0, 10),
                 issuedAt: offerDoc?.issued_at || internship.created_at,
+                email: internEmail,
+                mobile: internMobile || undefined,
+                college: internship.college || undefined,
+                city: internship.city || undefined,
               })
             }
           >
@@ -175,36 +202,59 @@ export const InternDocumentsPanel = ({
               <Badge className="bg-healthcare text-white gap-1">
                 <ShieldCheck className="h-3 w-3" /> Verified
               </Badge>
+            ) : isCertificateUnlocked ? (
+              <Badge className="bg-healthcare/15 text-healthcare border-healthcare/30 gap-1">
+                <ShieldCheck className="h-3 w-3" /> Unlocked · All Tasks Completed
+              </Badge>
             ) : (
-              <Badge variant="outline">
-                {internship.status === "completed" ? "Issued / Pending Verify" : "Unlocks on Completion"}
+              <Badge variant="outline" className="gap-1">
+                <Lock className="h-3 w-3" /> Unlocks After All Tasks
               </Badge>
             )}
           </div>
         </CardHeader>
-        <CardContent className="flex items-center justify-between gap-4">
+        <CardContent className="flex flex-wrap items-center justify-between gap-4">
           <div className="text-xs text-muted-foreground space-y-1">
-            <p className="font-medium text-foreground">{cert?.certificate_id || "Pending Admin Issuance"}</p>
-            <p>QR & ID verifiable on aadhyrainnovations.in/verify</p>
+            <p className="font-medium text-foreground">
+              {cert?.certificate_id || (isCertificateUnlocked ? certificateParams.certificateId : "Locked Until All Tasks Completed")}
+            </p>
+            <p>
+              {isCertificateUnlocked
+                ? "QR & ID verifiable on aadhyrainnovations.in/verify"
+                : pendingTasksSummary || "Complete all assigned tasks and milestones to unlock your certificate."}
+            </p>
           </div>
-          <Button
-            variant={cert ? "default" : "outline"}
-            size="sm"
-            disabled={!cert && internship.status !== "completed"}
-            onClick={() =>
-              downloadCertificatePdf({
-                certificateId: cert?.certificate_id || `ADH-CERT-${internCode}`,
-                holderName: internName,
-                programTitle,
-                issueDate: cert?.issue_date || new Date().toISOString().slice(0, 10),
-                certificateType: cert?.certificate_type || "internship",
-              })
-            }
-          >
-            <Download className="h-4 w-4 mr-1.5" /> Certificate PDF
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {isCertificateUnlocked && (
+              <Button variant="secondary" size="sm" onClick={() => setCertPreviewOpen(true)}>
+                <Eye className="h-4 w-4 mr-1.5" /> View
+              </Button>
+            )}
+            <Button
+              variant={isCertificateUnlocked ? "default" : "outline"}
+              size="sm"
+              disabled={!isCertificateUnlocked}
+              onClick={() => void downloadCertificatePdf(certificateParams)}
+            >
+              <Download className="h-4 w-4 mr-1.5" /> Certificate PDF
+            </Button>
+          </div>
         </CardContent>
       </Card>
+
+      <Dialog open={certPreviewOpen} onOpenChange={setCertPreviewOpen}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>Certificate of Completion Preview</DialogTitle>
+          </DialogHeader>
+          <CertificatePreview params={certificateParams} />
+          <div className="flex justify-end pt-2">
+            <Button onClick={() => void downloadCertificatePdf(certificateParams)}>
+              <Download className="h-4 w-4 mr-2" /> Download Certificate PDF
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

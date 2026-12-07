@@ -31,6 +31,8 @@ import {
 import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type InternshipRecord, type ProgramType } from "@/types/internship";
 import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram, loadRazorpayCheckoutScript } from "@/lib/internshipDb";
 import { downloadIdCardPdf, downloadInvoicePdf, downloadOfferLetterPdf } from "@/lib/pdfGenerators";
+import { OfferLetterPreview } from "@/components/internship/OfferLetterPreview";
+import type { OfferLetterParams } from "@/lib/offerLetterTemplate";
 
 const STEPS = [
   { id: 1, label: "Select Track", icon: Briefcase },
@@ -53,6 +55,15 @@ const InternshipEnrollPage = () => {
     SOFTWARE_INTERNSHIP_COURSES[0].label;
 
   const [selectedProgram, setSelectedProgram] = useState<ProgramType>(initialParam);
+  const [hrDurationMonths, setHrDurationMonths] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem("aadhyra_enroll_draft") || "{}") as { durationMonths?: number };
+      const value = Number(saved.durationMonths || 1);
+      return Number.isInteger(value) && value >= 1 && value <= 6 ? value : 1;
+    } catch {
+      return 1;
+    }
+  });
   const [selectedCourse, setSelectedCourse] = useState<string>(matchedCourse);
   const [step, setStep] = useState(initialStep);
   const [submitting, setSubmitting] = useState(false);
@@ -76,6 +87,8 @@ const InternshipEnrollPage = () => {
           qualification: draft.qualification || "",
           college: draft.college || "",
           city: draft.city || "",
+          address: draft.address || "",
+          blood_group: draft.blood_group || "",
           start_date: draft.startDate || new Date().toISOString().slice(0, 10),
         };
       }
@@ -89,6 +102,8 @@ const InternshipEnrollPage = () => {
       qualification: "",
       college: "",
       city: "",
+      address: "",
+      blood_group: "",
       start_date: new Date().toISOString().slice(0, 10),
     };
   });
@@ -134,11 +149,15 @@ const InternshipEnrollPage = () => {
 
   const spec = INTERNSHIP_CATALOG[selectedProgram];
   const displayFee = dbPrices[selectedProgram];
+  const selectedDurationDays = selectedProgram === "hr" ? hrDurationMonths * 30 : spec.durationDays;
+  const selectedDurationLabel = selectedProgram === "hr"
+    ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}`
+    : spec.durationLabel;
 
   const computeEndDate = (startIso: string) => {
     const base = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
     const safeBase = Number.isNaN(base.getTime()) ? new Date() : base;
-    const end = new Date(safeBase.getTime() + spec.durationDays * 24 * 60 * 60 * 1000);
+    const end = new Date(safeBase.getTime() + selectedDurationDays * 24 * 60 * 60 * 1000);
     return end.toISOString().slice(0, 10);
   };
 
@@ -163,10 +182,13 @@ const InternshipEnrollPage = () => {
           qualification: form.qualification.trim(),
           college: form.college.trim(),
           city: form.city.trim(),
+          address: form.address.trim(),
+          blood_group: form.blood_group.trim(),
           programType: selectedProgram,
           courseName: selectedProgram === "software" ? selectedCourse : undefined,
           startDate,
           endDate,
+          durationMonths: selectedProgram === "hr" ? hrDurationMonths : undefined,
           internCode,
           batchName:
             activatedInternship?.batch_name ||
@@ -303,6 +325,7 @@ const InternshipEnrollPage = () => {
           amount: displayFee,
           program_code: selectedProgram,
           plan_code: spec.planCode,
+          duration_months: selectedProgram === "hr" ? hrDurationMonths : undefined,
           college: form.college,
           city: form.city,
         },
@@ -321,7 +344,7 @@ const InternshipEnrollPage = () => {
         amount: resolvedOrder.amount,
         currency: resolvedOrder.currency || "INR",
         name: "AADHYRA INNOVATIONS",
-        description: `${spec.title} (${spec.durationLabel})`,
+        description: `${spec.title} (${selectedDurationLabel})`,
         order_id: resolvedOrder.id,
         prefill: {
           name: form.full_name,
@@ -391,7 +414,7 @@ const InternshipEnrollPage = () => {
                 }
 
                 const startDate = new Date();
-                const endDate = new Date(startDate.getTime() + spec.durationDays * 24 * 60 * 60 * 1000);
+                const endDate = new Date(startDate.getTime() + selectedDurationDays * 24 * 60 * 60 * 1000);
                 const internCode = `ADH-${selectedProgram.toUpperCase()}-${startDate.getFullYear()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
                 const { data: newIntern } = await supabase
                   .from("internships")
@@ -401,6 +424,7 @@ const InternshipEnrollPage = () => {
                     status: "active",
                     start_date: startDate.toISOString().slice(0, 10),
                     end_date: endDate.toISOString().slice(0, 10),
+                    duration_months: selectedProgram === "hr" ? hrDurationMonths : null,
                   })
                   .select("*")
                   .single();
@@ -475,7 +499,7 @@ const InternshipEnrollPage = () => {
           </Badge>
           <h1 className="font-heading text-3xl md:text-4xl font-bold mb-2">Internship Enrollment Portal</h1>
           <p className="text-muted-foreground">
-            Choose HR (30 Days) or Software (6 Months) with instant Offer Letter, ID Card & Dashboard access
+            Choose an HR duration from 1–6 months or a Software track with instant Offer Letter, ID Card & Dashboard access
           </p>
         </div>
 
@@ -518,7 +542,7 @@ const InternshipEnrollPage = () => {
                     <CardHeader>
                       <div className="flex items-center justify-between">
                         <Badge variant={selected ? "default" : "secondary"} className="gap-1">
-                          <Icon className="h-3.5 w-3.5" /> {item.durationLabel}
+                          <Icon className="h-3.5 w-3.5" /> {code === "hr" ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}` : item.durationLabel}
                         </Badge>
                         <span className="text-xs font-medium text-muted-foreground">Fee shown at payment</span>
                       </div>
@@ -570,6 +594,25 @@ const InternshipEnrollPage = () => {
               })}
             </div>
 
+            {selectedProgram === "hr" && (
+              <Card className="border-primary/20 bg-primary/5">
+                <CardContent className="grid gap-3 pt-5 sm:grid-cols-[1fr_220px] sm:items-center">
+                  <div>
+                    <Label htmlFor="hr-duration">HR Internship Duration</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">Choose 1–6 months. Task deadlines scale with the selected duration.</p>
+                  </div>
+                  <Select value={String(hrDurationMonths)} onValueChange={(value) => setHrDurationMonths(Number(value))}>
+                    <SelectTrigger id="hr-duration"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {[1, 2, 3, 4, 5, 6].map((months) => (
+                        <SelectItem key={months} value={String(months)}>{months} {months === 1 ? "Month" : "Months"} · {months * 30} days</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </CardContent>
+              </Card>
+            )}
+
             {alreadyEnrolled && (
               <Alert>
                 <CheckCircle2 className="h-4 w-4" />
@@ -596,7 +639,7 @@ const InternshipEnrollPage = () => {
             <CardHeader>
               <CardTitle>Registration & Policy Acknowledgment</CardTitle>
               <CardDescription>
-                Enrolling in: <strong>{spec.title}</strong> ({spec.durationLabel})
+                Enrolling in: <strong>{spec.title}</strong> ({selectedDurationLabel})
                 {selectedProgram === "software" ? ` — Course: ${selectedCourse}` : ""}
               </CardDescription>
             </CardHeader>
@@ -645,12 +688,30 @@ const InternshipEnrollPage = () => {
                   <Input value={form.college} onChange={(e) => setForm({ ...form, college: e.target.value })} placeholder="Enter college or organization" className="mt-1" />
                 </div>
                 <div>
-                  <Label>City</Label>
+                  <Label>City / Location</Label>
                   <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="e.g. Bengaluru" className="mt-1" />
                 </div>
                 <div>
                   <Label>Preferred Start Date</Label>
                   <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className="mt-1" />
+                </div>
+                <div>
+                  <Label>Blood Group</Label>
+                  <Input
+                    value={form.blood_group}
+                    onChange={(e) => setForm({ ...form, blood_group: e.target.value })}
+                    placeholder="e.g. O+"
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label>Full Address (Appears on Offer Letter)</Label>
+                  <Input
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    placeholder="e.g. 46 Murugan Kovil Street, Sriperumbudur, Kanchipuram, 602105"
+                    className="mt-1"
+                  />
                 </div>
               </div>
 
@@ -698,7 +759,7 @@ const InternshipEnrollPage = () => {
                 {selectedProgram === "software" && (
                   <div className="flex justify-between"><span className="text-muted-foreground">Selected Course</span><span className="font-semibold">{selectedCourse}</span></div>
                 )}
-                <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{spec.durationLabel}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{selectedDurationLabel}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Deliverables</span><span className="font-medium">Offer Letter · ID Card · Certificate</span></div>
                 <div className="flex justify-between border-t pt-3 text-base font-bold">
                   <span>Server-Validated Total</span>
@@ -778,106 +839,129 @@ const InternshipEnrollPage = () => {
           </Card>
         )}
 
-        {step === 4 && (
-          <Card className="border-healthcare/30 bg-gradient-to-br from-healthcare/5 to-primary/5 shadow-card">
-            <CardContent className="py-10 text-center space-y-5">
-              <div className="inline-flex h-16 w-16 rounded-full bg-healthcare/20 items-center justify-center">
-                <CheckCircle2 className="h-8 w-8 text-healthcare" />
-              </div>
-              <div>
-                <h2 className="font-heading text-2xl font-bold">Enrollment Activated!</h2>
-                <p className="text-muted-foreground text-sm mt-1">
-                  Intern ID: <strong className="text-foreground">{activatedInternship?.intern_code || "Assigned"}</strong>
-                  {paymentRef ? ` · Payment ID: ${paymentRef}` : ""}
-                </p>
-              </div>
+        {step === 4 && (() => {
+          const resolvedInternCode = activatedInternship?.intern_code || getDraftInternCode();
+          const offerLetterParams: OfferLetterParams = {
+            docNumber: `OFR-${resolvedInternCode}`,
+            internName: form.full_name || profile?.full_name || "Intern",
+            internCode: resolvedInternCode,
+            programType: selectedProgram,
+            specialization: selectedProgram === "software" ? selectedCourse : undefined,
+            startDate: activatedInternship?.start_date || form.start_date || new Date().toISOString().slice(0, 10),
+            endDate: activatedInternship?.end_date || computeEndDate(form.start_date),
+            durationMonths: selectedProgram === "hr" ? hrDurationMonths : undefined,
+            issuedAt: new Date().toISOString(),
+            email: form.email || user?.email || "",
+            mobile: form.mobile,
+            qualification: form.qualification,
+            college: form.college,
+            city: form.city,
+            address: form.address,
+          };
 
-              <div className="flex flex-wrap justify-center gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    downloadOfferLetterPdf({
-                      docNumber: `OFR-${activatedInternship?.intern_code || getDraftInternCode()}`,
-                      internName: form.full_name || profile?.full_name || "Intern",
-                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
-                      programType: selectedProgram,
-                      specialization: selectedProgram === "software" ? selectedCourse : undefined,
-                      startDate: activatedInternship?.start_date || form.start_date || new Date().toISOString().slice(0, 10),
-                      endDate: activatedInternship?.end_date || computeEndDate(form.start_date),
-                      issuedAt: new Date().toISOString(),
-                      email: form.email || user?.email || "",
-                      mobile: form.mobile,
-                      qualification: form.qualification,
-                      college: form.college,
-                      city: form.city,
-                    })
-                  }
-                >
-                  <Download className="h-4 w-4 mr-2" /> Offer Letter PDF
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    persistEnrollmentDraft({
-                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
-                      paymentId: paymentRef || null,
-                    });
-                    navigate(`/internships/id-card?program=${selectedProgram}`);
-                  }}
-                >
-                  <IdCard className="h-4 w-4 mr-2" /> Upload Photo & Generate ID Card / Bill
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    downloadIdCardPdf({
-                      docNumber: `IDC-${activatedInternship?.intern_code || getDraftInternCode()}`,
-                      internName: form.full_name || profile?.full_name || "Intern",
-                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
-                      programType: selectedProgram,
-                      specialization: selectedProgram === "software" ? selectedCourse : undefined,
-                      batchName: activatedInternship?.batch_name || (selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
-                      validUntil: activatedInternship?.end_date || computeEndDate(form.start_date),
-                      mobile: form.mobile,
-                      email: form.email || user?.email || "",
-                      college: form.college,
-                      city: form.city,
-                    })
-                  }
-                >
-                  <Download className="h-4 w-4 mr-2" /> Quick ID Card PDF
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    downloadInvoicePdf({
-                      invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
-                      issuedAt: new Date().toISOString(),
-                      internName: form.full_name || profile?.full_name || "Intern",
-                      internEmail: form.email || user?.email || "",
-                      internMobile: form.mobile,
-                      internCode: activatedInternship?.intern_code || getDraftInternCode(),
-                      college: form.college,
-                      city: form.city,
-                      programTitle:
-                        selectedProgram === "software" ? `${spec.title} — ${selectedCourse}` : spec.title,
-                      amountInr: displayFee,
-                      razorpayPaymentId: paymentRef || null,
-                    })
-                  }
-                >
-                  <Download className="h-4 w-4 mr-2" /> Invoice PDF
-                </Button>
-              </div>
+          return (
+            <div className="space-y-8">
+              <Card className="border-healthcare/30 bg-gradient-to-br from-healthcare/5 to-primary/5 shadow-card">
+                <CardContent className="py-10 text-center space-y-5">
+                  <div className="inline-flex h-16 w-16 rounded-full bg-healthcare/20 items-center justify-center">
+                    <CheckCircle2 className="h-8 w-8 text-healthcare" />
+                  </div>
+                  <div>
+                    <h2 className="font-heading text-2xl font-bold">Enrollment Activated!</h2>
+                    <p className="text-muted-foreground text-sm mt-1">
+                      Intern ID: <strong className="text-foreground">{activatedInternship?.intern_code || resolvedInternCode}</strong>
+                      {paymentRef ? ` · Payment ID: ${paymentRef}` : ""}
+                    </p>
+                  </div>
 
-              <div className="pt-2">
-                <Button size="lg" onClick={() => navigate(targetDashboard)} className="gap-2">
-                  <Award className="h-4 w-4" /> Open {selectedProgram === "hr" ? "HR Intern Dashboard" : "Software Intern Dashboard"}
-                </Button>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <Button
+                      variant="accent"
+                      onClick={() => void downloadOfferLetterPdf(offerLetterParams)}
+                    >
+                      <Download className="h-4 w-4 mr-2" /> Download Offer Letter PDF (4 Pages)
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        persistEnrollmentDraft({
+                          internCode: resolvedInternCode,
+                          paymentId: paymentRef || null,
+                        });
+                        navigate(`/internships/id-card?program=${selectedProgram}`);
+                      }}
+                    >
+                      <IdCard className="h-4 w-4 mr-2" /> Upload Photo &amp; Generate ID Card / Bill
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        downloadIdCardPdf({
+                          docNumber: `IDC-${resolvedInternCode}`,
+                          internName: offerLetterParams.internName,
+                          internCode: resolvedInternCode,
+                          programType: selectedProgram,
+                          specialization: selectedProgram === "software" ? selectedCourse : undefined,
+                          batchName: activatedInternship?.batch_name || (selectedProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A"),
+                          validUntil: offerLetterParams.endDate,
+                          mobile: form.mobile,
+                          email: offerLetterParams.email,
+                          college: form.college,
+                          city: form.city,
+                          bloodGroup: form.blood_group.trim() || undefined,
+                        })
+                      }
+                    >
+                      <Download className="h-4 w-4 mr-2" /> Quick ID Card PDF
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        downloadInvoicePdf({
+                          invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
+                          issuedAt: new Date().toISOString(),
+                          internName: offerLetterParams.internName,
+                          internEmail: offerLetterParams.email || "",
+                          internMobile: form.mobile,
+                          internCode: resolvedInternCode,
+                          college: form.college,
+                          city: form.city,
+                          programTitle:
+                            selectedProgram === "software" ? `${spec.title} — ${selectedCourse}` : spec.title,
+                          amountInr: displayFee,
+                          razorpayPaymentId: paymentRef || null,
+                        })
+                      }
+                    >
+                      <Download className="h-4 w-4 mr-2" /> Invoice PDF
+                    </Button>
+                  </div>
+
+                  <div className="pt-2">
+                    <Button size="lg" onClick={() => navigate(targetDashboard)} className="gap-2">
+                      <Award className="h-4 w-4" /> Open {selectedProgram === "hr" ? "HR Intern Dashboard" : "Software Intern Dashboard"}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-heading text-xl font-bold">Generated Offer Letter (4 Pages)</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Pre-filled with your enrollment details. Click download above to save the 4-page PDF.
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => void downloadOfferLetterPdf(offerLetterParams)}>
+                    <Download className="h-4 w-4 mr-2" /> Download PDF
+                  </Button>
+                </div>
+                <OfferLetterPreview params={offerLetterParams} />
               </div>
-            </CardContent>
-          </Card>
-        )}
+            </div>
+          );
+        })()}
       </main>
       <Footer />
     </div>

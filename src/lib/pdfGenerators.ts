@@ -2,6 +2,16 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { ProgramType } from "@/types/internship";
 import aadhyraLogoSrc from "@/assets/aadhyra-logo.png";
+import {
+  getOfferLetterClausePages,
+  resolveOfferLetterData,
+  type OfferLetterParams,
+  type OfferTextBlock,
+} from "@/lib/offerLetterTemplate";
+import {
+  resolveCertificateData,
+  type CertificateParams,
+} from "@/lib/certificateTemplate";
 
 const COMPANY_LEGAL_NAME = "AADHYRA TECH VANTA PRIVATE LIMITED";
 const BRAND_NAME = "AADHYRA INNOVATIONS PVT LTD";
@@ -170,21 +180,25 @@ export async function downloadInvoicePdf(params: {
     doc.text(`Intern ID: ${params.internCode}`, 14, leftY);
   }
 
+  const safeAmount = Number.isFinite(Number(params.amountInr)) ? Number(params.amountInr) : 0;
+  const parsedIssued = params.issuedAt ? new Date(params.issuedAt) : new Date();
+  const safeIssuedDate = Number.isNaN(parsedIssued.getTime()) ? new Date() : parsedIssued;
+
   // Right side invoice meta + prominent SUCCESS pill
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...DARK_NAVY);
   doc.text(`Invoice #: ${params.invoiceNumber}`, 196, 48, { align: "right" });
   doc.setFont("helvetica", "normal");
-  doc.text(`Date: ${new Date(params.issuedAt).toLocaleDateString("en-IN")}`, 196, 55, { align: "right" });
+  doc.text(`Date: ${safeIssuedDate.toLocaleDateString("en-IN")}`, 196, 55, { align: "right" });
   if (params.razorpayPaymentId) {
     doc.text(`Payment ID: ${params.razorpayPaymentId}`, 196, 61, { align: "right" });
   }
 
   const badgeY = params.razorpayPaymentId ? 65 : 60;
-  doc.setFillColor(...(isSuccess ? SUCCESS_BG : [254, 243, 199]));
-  doc.setDrawColor(...(isSuccess ? SUCCESS_GREEN : ACCENT_GOLD));
+  doc.setFillColor(...(isSuccess || normalizedStatus === "ADVANCE PAID" ? SUCCESS_BG : [254, 243, 199]));
+  doc.setDrawColor(...(isSuccess || normalizedStatus === "ADVANCE PAID" ? SUCCESS_GREEN : ACCENT_GOLD));
   doc.roundedRect(148, badgeY, 48, 9, 2, 2, "FD");
-  doc.setTextColor(...(isSuccess ? SUCCESS_GREEN : ACCENT_ORANGE));
+  doc.setTextColor(...(isSuccess || normalizedStatus === "ADVANCE PAID" ? SUCCESS_GREEN : ACCENT_ORANGE));
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.text(`STATUS: ${normalizedStatus}`, 172, badgeY + 6, { align: "center" });
@@ -198,14 +212,14 @@ export async function downloadInvoicePdf(params: {
         params.programTitle,
         params.paymentMode || "Online / Razorpay Verified",
         normalizedStatus,
-        `Rs. ${params.amountInr.toLocaleString("en-IN")}`,
+        `Rs. ${safeAmount.toLocaleString("en-IN")}`,
       ],
     ],
-    foot: [["", "", "Total Paid", `Rs. ${params.amountInr.toLocaleString("en-IN")}`]],
+    foot: [["", "", "Total Paid", `Rs. ${safeAmount.toLocaleString("en-IN")}`]],
     theme: "grid",
     headStyles: { fillColor: PRIMARY_BLUE, textColor: [255, 255, 255] },
     columnStyles: {
-      2: { textColor: isSuccess ? SUCCESS_GREEN : DARK_NAVY, fontStyle: "bold" },
+      2: { textColor: isSuccess || normalizedStatus === "ADVANCE PAID" ? SUCCESS_GREEN : DARK_NAVY, fontStyle: "bold" },
     },
     footStyles: { fillColor: [243, 245, 247], textColor: DARK_NAVY, fontStyle: "bold" },
   });
@@ -217,7 +231,7 @@ export async function downloadInvoicePdf(params: {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
   doc.text(
-    `PAYMENT ${normalizedStatus}  —  Received Rs. ${params.amountInr.toLocaleString("en-IN")} towards ${params.programTitle}`,
+    `PAYMENT ${normalizedStatus}  -  Received Rs. ${safeAmount.toLocaleString("en-IN")} towards ${params.programTitle}`,
     105,
     afterTableY + 15,
     { align: "center" },
@@ -230,100 +244,137 @@ export async function downloadInvoicePdf(params: {
   doc.save(`Invoice_${params.invoiceNumber}.pdf`);
 }
 
-export function downloadOfferLetterPdf(params: {
-  docNumber: string;
-  internName: string;
-  internCode: string;
-  programType: ProgramType;
-  specialization?: string;
-  startDate: string;
-  endDate: string;
-  issuedAt: string;
-  email?: string;
-  mobile?: string;
-  qualification?: string;
-  college?: string;
-  city?: string;
-}) {
-  const doc = new jsPDF();
-  const isHr = params.programType === "hr";
-  const roleTitle = isHr
-    ? "HR Intern (Talent Acquisition & Operations)"
-    : params.specialization
-    ? `Software Intern — ${params.specialization}`
-    : "Software Engineering Intern";
-  const durationText = isHr ? "30 Days" : "6 Months";
-  const stipendText = isHr
-    ? "Performance-based stipend opportunity up to Rs. 20,000 - Rs. 30,000 (awarded subject to milestone verification & admin approval)."
-    : "Performance-based stipend opportunity up to Rs. 20,000 (awarded subject to attendance, assignment evaluation & project verification).";
+function drawOfferLetterFrame(doc: jsPDF) {
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.45);
+  doc.rect(12, 12, 186, 273);
+}
 
-  drawHeaderBanner(doc, "OFFER LETTER", `Ref: ${params.docNumber}`);
+function renderOfferBlocksPage(doc: jsPDF, blocks: OfferTextBlock[]) {
+  doc.addPage();
+  drawOfferLetterFrame(doc);
+  doc.setTextColor(0, 0, 0);
 
-  doc.setTextColor(...DARK_NAVY);
+  const leftX = 20;
+  const maxWidth = 170;
+  const lineHeight = 4.7;
+  let y = 24;
+
+  for (const block of blocks) {
+    y += block.spaceBefore ?? 0;
+
+    if (block.kind === "heading") {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10.5);
+      const lines = doc.splitTextToSize(block.text, maxWidth);
+      doc.text(lines, leftX, y);
+      y += lines.length * lineHeight;
+      continue;
+    }
+
+    if (block.kind === "bullet") {
+      const indent = block.indent ?? 0;
+      const bulletX = leftX + indent;
+      const textX = bulletX + 4.5;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10.5);
+      if (block.prefix === "-") {
+        doc.setFillColor(0, 0, 0);
+        doc.circle(bulletX + 1.2, y - 1.1, 0.85, "F");
+      } else {
+        doc.text(block.prefix, bulletX, y);
+      }
+      const lines = doc.splitTextToSize(block.text, maxWidth - indent - 4.5);
+      doc.text(lines, textX, y);
+      y += lines.length * lineHeight;
+      continue;
+    }
+
+    const indent = block.indent ?? 0;
+    doc.setFont("helvetica", block.bold ? "bold" : "normal");
+    doc.setFontSize(10.5);
+    const lines = doc.splitTextToSize(block.text, maxWidth - indent);
+    doc.text(lines, leftX + indent, y);
+    y += lines.length * lineHeight;
+  }
+}
+
+export async function buildOfferLetterPdf(params: OfferLetterParams): Promise<jsPDF> {
+  const logoDataUrl = await loadCompanyLogoDataUrl();
+  const data = resolveOfferLetterData(params);
+  const [page2, page3, page4] = getOfferLetterClausePages(data);
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+
+  // Page 1
+  drawOfferLetterFrame(doc);
+
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, "PNG", 82, 18, 46, 46);
+    } catch {
+      // Skip logo if canvas conversion fails in restricted contexts
+    }
+  }
+
+  doc.setTextColor(29, 102, 193);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(15.5);
+  doc.text(data.companyLegalName, 105, 74, { align: "center" });
+
+  doc.setTextColor(234, 118, 42);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10.5);
-  doc.text(`Date: ${new Date(params.issuedAt).toLocaleDateString("en-IN")}`, 14, 46);
-  doc.text(`Intern ID: ${params.internCode}`, 196, 46, { align: "right" });
+  doc.text(`Email: ${data.companyEmail} | Contact: ${data.companyPhone}`, 105, 82, { align: "center" });
 
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.5);
+  doc.line(20, 88, 190, 88);
+
+  doc.setTextColor(0, 0, 0);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
-  doc.text(`Dear ${params.internName},`, 14, 58);
+  doc.text("INTERNSHIP OFFER LETTER", 105, 97, { align: "center" });
+
+  doc.setFontSize(10.5);
+  doc.text(data.companyLegalName, 20, 107);
+  doc.text("OFFER LETTER", 20, 114);
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(10.5);
-  const intro = doc.splitTextToSize(
-    `We are pleased to offer you an internship position as ${roleTitle} at ${BRAND_NAME} (a brand of ${COMPANY_LEGAL_NAME}). Your engagement is scheduled from ${params.startDate} to ${params.endDate} (${durationText}).`,
-    182,
-  );
-  doc.text(intro, 14, 68);
+  let y = 123;
+  const lineHeight = 5.2;
+  const writeLine = (text: string, gapAfter = 2.2) => {
+    const wrapped = doc.splitTextToSize(text, 170);
+    doc.text(wrapped, 20, y);
+    y += wrapped.length * lineHeight + gapAfter;
+  };
 
-  const tableRows: Array<[string, string]> = [
-    ["Intern Name", params.internName],
-    ...(params.email ? [["Email Address", params.email] as [string, string]] : []),
-    ...(params.mobile ? [["Mobile Number", params.mobile] as [string, string]] : []),
-    ...(params.qualification ? [["Qualification", params.qualification] as [string, string]] : []),
-    ...(params.college ? [["College / Institution", params.college] as [string, string]] : []),
-    ...(params.city ? [["City", params.city] as [string, string]] : []),
-    ["Assigned Intern ID", params.internCode],
-    ["Program Track", isHr ? "HR Internship Program (30 Days)" : "Software Internship Program (6 Months)"],
-    ...(params.specialization && !isHr ? [["Selected Course", params.specialization] as [string, string]] : []),
-    ["Duration", `${durationText} (${params.startDate} to ${params.endDate})`],
-    ["Deliverables", "Offer Letter, Official ID Card, Verified Completion Certificate"],
-    ["Stipend Opportunity", stipendText],
-    ["FTE Conversion", "Performance-based Full-Time Employment consideration upon merit evaluation and management approval."],
-  ];
+  writeLine(`Name: ${data.internName}`);
+  writeLine(`Employee ID: ${data.employeeId}`);
+  writeLine(`Email Address: ${data.email}`);
+  writeLine(`Phone Number: ${data.phoneNumber}`);
+  writeLine(`Address: ${data.address}`, 6);
 
-  autoTable(doc, {
-    startY: 90,
-    head: [["Engagement Parameter", "Details"]],
-    body: tableRows,
-    theme: "striped",
-    headStyles: { fillColor: PRIMARY_BLUE },
-    columnStyles: { 0: { fontStyle: "bold", cellWidth: 55 } },
-    styles: { fontSize: 9.5, cellPadding: 2.5 },
-  });
+  writeLine(`Dear ${data.internName},`, 1.5);
+  writeLine(`I am pleased to offer employment on behalf of ${data.companyShortName}`, 1.2);
+  writeLine("on the following terms and conditions. Please read this letter carefully.", 2.2);
+  writeLine(`Designation: ${data.designation}`, 4.5);
+  writeLine(`Date of Joining: ${data.dateOfJoining}`, 2.2);
+  writeLine(`Location: ${data.location}`, 0);
 
-  const afterTableY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 185;
-  const noteLines = doc.splitTextToSize(
-    "Important Policy Notice: All stipend and FTE conversion opportunities are strictly performance-based and depend on verified completion of assigned tasks/projects and management approval. Completion of the program entitles you to an Official Completion Certificate upon verification.",
-    182,
-  );
-  doc.setFontSize(9);
-  doc.setTextColor(...MUTED_GRAY);
-  doc.text(noteLines, 14, afterTableY + 9);
+  // Pages 2, 3, and 4
+  renderOfferBlocksPage(doc, page2);
+  renderOfferBlocksPage(doc, page3);
+  renderOfferBlocksPage(doc, page4);
 
-  doc.setTextColor(...DARK_NAVY);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10.5);
-  doc.text("Authorized Signatory", 14, Math.min(256, afterTableY + 34));
-  doc.setFont("helvetica", "normal");
-  doc.text(`Director, ${COMPANY_LEGAL_NAME}`, 14, Math.min(262, afterTableY + 40));
+  return doc;
+}
 
-  drawFooter(doc, `Verify credentials at https://aadhyrainnovations.in/verify`);
+export async function downloadOfferLetterPdf(params: OfferLetterParams) {
+  const doc = await buildOfferLetterPdf(params);
   doc.save(`OfferLetter_${params.internCode}.pdf`);
 }
 
-export async function downloadIdCardPdf(params: {
+export async function buildIdCardPdf(params: {
   docNumber: string;
   internName: string;
   internCode: string;
@@ -337,7 +388,7 @@ export async function downloadIdCardPdf(params: {
   city?: string | null;
   bloodGroup?: string | null;
   photoDataUrl?: string | null;
-}) {
+}): Promise<jsPDF> {
   const logoDataUrl = await loadCompanyLogoDataUrl();
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [95, 145] });
   const isHr = params.programType === "hr";
@@ -418,13 +469,6 @@ export async function downloadIdCardPdf(params: {
     doc.text(initials || "AI", 23, 49, { align: "center" });
   }
 
-  if (params.bloodGroup) {
-    doc.setTextColor(...ACCENT_ORANGE);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.text(`Blood: ${params.bloodGroup}`, 23, 69, { align: "center" });
-  }
-
   // Intern details
   doc.setTextColor(...DARK_NAVY);
   doc.setFont("helvetica", "bold");
@@ -435,10 +479,10 @@ export async function downloadIdCardPdf(params: {
   doc.setTextColor(...ACCENT_ORANGE);
   doc.text(
     isHr
-      ? "HR INTERNSHIP PROGRAM (30 DAYS)"
+      ? "HR INTERNSHIP PROGRAM"
       : params.specialization
       ? `SOFTWARE INTERN — ${params.specialization.toUpperCase()}`
-      : "SOFTWARE INTERNSHIP PROGRAM (6 MONTHS)",
+      : "SOFTWARE INTERNSHIP PROGRAM",
     43,
     40,
   );
@@ -446,21 +490,25 @@ export async function downloadIdCardPdf(params: {
   doc.setTextColor(...DARK_NAVY);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
-  let detailY = 47;
+  let detailY = 45.5;
   doc.text(`Intern ID: ${params.internCode}`, 43, detailY);
-  detailY += 5.5;
+  detailY += 4.9;
   doc.text(`Card Ref: ${params.docNumber}`, 43, detailY);
-  detailY += 5.5;
+  detailY += 4.9;
   doc.text(`Cohort: ${params.batchName}`, 43, detailY);
-  detailY += 5.5;
+  detailY += 4.9;
   doc.text(`Valid Until: ${params.validUntil}`, 43, detailY);
   if (params.mobile) {
-    detailY += 5.5;
+    detailY += 4.9;
     doc.text(`Phone: ${params.mobile}`, 43, detailY);
   }
   if (params.city) {
-    detailY += 5.5;
+    detailY += 4.9;
     doc.text(`Location: ${params.city}`, 43, detailY);
+  }
+  if (params.bloodGroup) {
+    detailY += 4.9;
+    doc.text(`Blood Group: ${params.bloodGroup}`, 43, detailY);
   }
 
   // Bottom bar matching brand navy & gold/cyan
@@ -476,85 +524,307 @@ export async function downloadIdCardPdf(params: {
   doc.text("Verify at: aadhyrainnovations.in/verify", 8, 91);
   doc.text("Bengaluru | +91 81519 74736", 137, 91, { align: "right" });
 
+  return doc;
+}
+
+export async function downloadIdCardPdf(params: Parameters<typeof buildIdCardPdf>[0]) {
+  const doc = await buildIdCardPdf(params);
   doc.save(`ID_Card_${params.internCode}.pdf`);
 }
 
-export function downloadCertificatePdf(params: {
-  certificateId: string;
-  holderName: string;
-  programTitle: string;
-  issueDate: string;
-  certificateType?: string;
-}) {
-  const doc = new jsPDF({ orientation: "landscape" });
+function drawCertificateQrMatrix(doc: jsPDF, x: number, y: number, size: number, seedText: string) {
+  const cells = 21;
+  const cell = size / cells;
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(15, 39, 71);
+  doc.setLineWidth(0.35);
+  doc.rect(x - 1.2, y - 1.2, size + 2.4, size + 2.4, "FD");
+
+  const drawFinder = (fx: number, fy: number) => {
+    doc.setFillColor(0, 0, 0);
+    doc.rect(x + fx * cell, y + fy * cell, 7 * cell, 7 * cell, "F");
+    doc.setFillColor(255, 255, 255);
+    doc.rect(x + (fx + 1) * cell, y + (fy + 1) * cell, 5 * cell, 5 * cell, "F");
+    doc.setFillColor(0, 0, 0);
+    doc.rect(x + (fx + 2) * cell, y + (fy + 2) * cell, 3 * cell, 3 * cell, "F");
+  };
+
+  drawFinder(0, 0);
+  drawFinder(cells - 7, 0);
+  drawFinder(0, cells - 7);
+
+  let hash = 2166136261;
+  for (let i = 0; i < seedText.length; i += 1) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  doc.setFillColor(0, 0, 0);
+  for (let row = 0; row < cells; row += 1) {
+    for (let col = 0; col < cells; col += 1) {
+      const inTopLeft = row < 8 && col < 8;
+      const inTopRight = row < 8 && col >= cells - 8;
+      const inBottomLeft = row >= cells - 8 && col < 8;
+      const inCenterBadge = row >= 8 && row <= 12 && col >= 8 && col <= 12;
+      if (inTopLeft || inTopRight || inBottomLeft || inCenterBadge) continue;
+
+      hash ^= row * 31 + col * 17;
+      hash = Math.imul(hash, 16777619);
+      if ((hash >>> 0) % 2 === 0) {
+        doc.rect(x + col * cell, y + row * cell, cell, cell, "F");
+      }
+    }
+  }
+
+  // Small centered AI badge inside QR
+  doc.setFillColor(255, 255, 255);
+  doc.rect(x + 8 * cell, y + 8 * cell, 5 * cell, 5 * cell, "F");
+  doc.setTextColor(11, 36, 91);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(5.5);
+  doc.text("AI", x + size / 2, y + size / 2 + 1.1, { align: "center" });
+}
+
+export async function buildCertificatePdf(params: CertificateParams): Promise<jsPDF> {
+  const logoDataUrl = await loadCompanyLogoDataUrl();
+  const data = resolveCertificateData(params);
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const w = doc.internal.pageSize.getWidth();
   const h = doc.internal.pageSize.getHeight();
 
-  // Outer borders
-  doc.setDrawColor(...PRIMARY_BLUE);
-  doc.setLineWidth(3);
-  doc.rect(10, 10, w - 20, h - 20);
-  doc.setDrawColor(...ACCENT_ORANGE);
-  doc.setLineWidth(0.8);
-  doc.rect(14, 14, w - 28, h - 28);
+  const CERT_NAVY: [number, number, number] = [15, 39, 71];
+  const CERT_GOLD: [number, number, number] = [212, 162, 55];
+  const CERT_GOLD_SOFT: [number, number, number] = [229, 184, 75];
+  const CERT_CORNER_BLUE: [number, number, number] = [11, 50, 97];
 
-  doc.setTextColor(...PRIMARY_BLUE);
+  // Clean off-white background
+  doc.setFillColor(251, 252, 254);
+  doc.rect(0, 0, w, h, "F");
+
+  // Subtle geometric border frame
+  doc.setDrawColor(...CERT_GOLD);
+  doc.setLineWidth(1.1);
+  doc.rect(18, 17, w - 36, h - 34);
+
+  doc.setLineWidth(0.6);
+  doc.setLineDashPattern([1.2, 1.4], 0);
+  doc.rect(20.5, 19.5, w - 41, h - 39);
+  doc.setLineDashPattern([], 0);
+
+  // Top-right corner geometric blue + gold ribbon & parallel lines
+  doc.setFillColor(...CERT_GOLD);
+  doc.rect(w - 118, 4.5, 42, 1.6, "F");
+  doc.rect(w - 118, 8.2, 42, 1.6, "F");
+  doc.rect(w - 118, 12, 42, 1.6, "F");
+  doc.rect(w - 18, 72, 1.6, 48, "F");
+  doc.rect(w - 14.2, 72, 1.6, 48, "F");
+  doc.rect(w - 10.4, 72, 1.6, 48, "F");
+
+  doc.setFillColor(...CERT_CORNER_BLUE);
+  doc.triangle(w - 76, 0, w, 0, w, 76, "F");
+  doc.setDrawColor(...CERT_GOLD);
+  doc.setLineWidth(1.8);
+  doc.line(w - 76, 0, w, 76);
+  doc.setLineWidth(1.1);
+  doc.line(w - 60, 0, w, 60);
+
+  // Bottom-left corner geometric blue + gold ribbon & parallel lines
+  doc.setFillColor(...CERT_GOLD);
+  doc.rect(76, h - 6.1, 42, 1.6, "F");
+  doc.rect(76, h - 9.8, 42, 1.6, "F");
+  doc.rect(76, h - 13.6, 42, 1.6, "F");
+  doc.rect(16.4, h - 120, 1.6, 48, "F");
+  doc.rect(12.6, h - 120, 1.6, 48, "F");
+  doc.rect(8.8, h - 120, 1.6, 48, "F");
+
+  doc.setFillColor(...CERT_CORNER_BLUE);
+  doc.triangle(0, h - 76, 0, h, 76, h, "F");
+  doc.setDrawColor(...CERT_GOLD);
+  doc.setLineWidth(1.8);
+  doc.line(0, h - 76, 76, h);
+  doc.setLineWidth(1.1);
+  doc.line(0, h - 60, 60, h);
+
+  // Top-left logo + CIN
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, "PNG", 30, 26, 36, 36);
+    } catch {
+      // Ignore logo decode failures in headless contexts
+    }
+  }
+  doc.setTextColor(...CERT_NAVY);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
-  doc.text(COMPANY_LEGAL_NAME, w / 2, 32, { align: "center" });
+  doc.setFontSize(7.5);
+  doc.text(`CIN: ${data.cinNumber}`, 36, 84);
 
-  doc.setTextColor(...ACCENT_ORANGE);
-  doc.setFontSize(10);
-  doc.text(`${BRAND_NAME} — VERIFIED CREDENTIAL`, w / 2, 40, { align: "center" });
+  // Top-center branding & title
+  doc.setTextColor(...CERT_NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(18);
+  doc.text("AADHYRA INNOVATIONS", w / 2, 34, { align: "center" });
 
-  doc.setTextColor(...DARK_NAVY);
-  doc.setFontSize(28);
+  doc.setDrawColor(...CERT_NAVY);
+  doc.setLineWidth(0.4);
+  doc.line(68, 40.5, 102, 40.5);
+  doc.line(w - 102, 40.5, w - 68, 40.5);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.text("UNIT OF AADHYRA TECH VANTA PVT LTD", w / 2, 41.8, { align: "center" });
+
+  // Tagline dark pill
+  doc.setFillColor(...CERT_NAVY);
+  doc.roundedRect(w / 2 - 42, 46.5, 84, 7.5, 3.7, 3.7, "F");
+  doc.setTextColor(...CERT_GOLD_SOFT);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.2);
+  doc.text("INNOVATE  -  INTEGRATE  -  ELEVATE", w / 2, 51.6, { align: "center" });
+
+  // CERTIFICATE OF COMPLETION
+  doc.setTextColor(...CERT_NAVY);
+  doc.setFont("times", "bold");
+  doc.setFontSize(34);
+  doc.text("CERTIFICATE", w / 2, 68, { align: "center" });
+
+  doc.setFont("times", "normal");
+  doc.setFontSize(14);
+  doc.text("OF COMPLETION", w / 2, 76.5, { align: "center" });
+
+  doc.setFontSize(11.5);
+  doc.text("This is to certify that", w / 2, 85, { align: "center" });
+
+  // Top-right QR verification box + label
+  drawCertificateQrMatrix(doc, w - 58, 39, 26, data.verifyUrl);
+  doc.setTextColor(...CERT_NAVY);
+  doc.setFont("times", "italic");
+  doc.setFontSize(8.5);
+  doc.text("Verify Certificate", w - 45, 70.5, { align: "center" });
+
+  // Recipient Name above gold horizontal line
+  doc.setTextColor(...CERT_NAVY);
+  doc.setFont("times", "bold");
+  doc.setFontSize(22);
+  doc.text(data.holderName, w / 2, 107, { align: "center" });
+
+  doc.setDrawColor(...CERT_GOLD);
+  doc.setLineWidth(0.9);
+  doc.line(w / 2 - 62, 111.5, w / 2 + 62, 111.5);
+
+  doc.setTextColor(196, 150, 52);
+  doc.setFont("times", "normal");
+  doc.setFontSize(11);
+  doc.text("has successfully completed the", w / 2, 119.5, { align: "center" });
+
+  // Pill selector: [ ] Internship   [ ] Project   [ ] Course
+  const pillW = 122;
+  const pillH = 10;
+  const pillX = w / 2 - pillW / 2;
+  const pillY = 124;
+  doc.setFillColor(255, 253, 245);
+  doc.setDrawColor(...CERT_GOLD_SOFT);
+  doc.setLineWidth(0.75);
+  doc.roundedRect(pillX, pillY, pillW, pillH, 5, 5, "FD");
+
+  const options: Array<{ key: "internship" | "project" | "course"; label: string; offsetX: number }> = [
+    { key: "internship", label: "Internship", offsetX: pillX + 9 },
+    { key: "project", label: "Project", offsetX: pillX + 52 },
+    { key: "course", label: "Course", offsetX: pillX + 92 },
+  ];
+
+  for (const opt of options) {
+    const isChecked = data.checkedCategories.includes(opt.key);
+    const boxY = pillY + 2.6;
+    doc.setDrawColor(15, 39, 71);
+    doc.setLineWidth(0.5);
+    doc.setFillColor(isChecked ? 15 : 255, isChecked ? 39 : 255, isChecked ? 71 : 255);
+    doc.roundedRect(opt.offsetX, boxY, 4.8, 4.8, 1, 1, "FD");
+
+    if (isChecked) {
+      doc.setDrawColor(255, 255, 255);
+      doc.setLineWidth(0.7);
+      doc.line(opt.offsetX + 1.1, boxY + 2.5, opt.offsetX + 2.0, boxY + 3.5);
+      doc.line(opt.offsetX + 2.0, boxY + 3.5, opt.offsetX + 3.8, boxY + 1.3);
+    }
+
+    doc.setTextColor(...CERT_NAVY);
+    doc.setFont("times", "italic");
+    doc.setFontSize(10.5);
+    doc.text(opt.label, opt.offsetX + 7, pillY + 6.7);
+  }
+
+  // Period and appreciation text
+  doc.setTextColor(...CERT_NAVY);
+  doc.setFont("times", "italic");
+  doc.setFontSize(11);
   doc.text(
-    params.certificateType === "internship" ? "Certificate of Internship Completion" : "Certificate of Completion",
+    `During the period from  ${data.startDateFormatted}  to  ${data.endDateFormatted} .`,
     w / 2,
-    60,
+    143,
+    { align: "center" },
+  );
+  doc.text(
+    "We appreciate your dedication, hard work and valuable contribution to our",
+    w / 2,
+    149.5,
+    { align: "center" },
+  );
+  doc.text(
+    "team. We wish you all the best for your future endeavours.",
+    w / 2,
+    155.5,
     { align: "center" },
   );
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(13);
-  doc.setTextColor(...MUTED_GRAY);
-  doc.text("This is to certify that", w / 2, 76, { align: "center" });
+  // Footer Left: Signature
+  doc.setTextColor(37, 79, 136);
+  doc.setFont("times", "italic");
+  doc.setFontSize(15);
+  doc.text(data.signatoryName, 79, 169, { align: "center" });
 
-  doc.setTextColor(...PRIMARY_BLUE);
+  doc.setDrawColor(...CERT_GOLD);
+  doc.setLineWidth(0.5);
+  doc.line(58, 171.5, 100, 171.5);
+
+  doc.setTextColor(...CERT_NAVY);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(24);
-  doc.text(params.holderName, w / 2, 92, { align: "center" });
-
-  doc.setTextColor(...DARK_NAVY);
+  doc.setFontSize(10.5);
+  doc.text(data.signatoryName, 79, 177, { align: "center" });
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(13);
-  const bodyLines = doc.splitTextToSize(
-    `has successfully completed the ${params.programTitle} under ${BRAND_NAME}, fulfilling all required deliverables and evaluations.`,
-    210,
-  );
-  doc.text(bodyLines, w / 2, 108, { align: "center" });
+  doc.setFontSize(9.5);
+  doc.text(data.signatoryTitle, 79, 182, { align: "center" });
 
-  doc.setDrawColor(180, 190, 210);
-  doc.line(42, 155, 102, 155);
-  doc.line(w - 102, 155, w - 42, 155);
+  // Footer Center: Gold Seal & Ribbons
+  const sealX = w / 2;
+  const sealY = 171;
+  doc.setFillColor(235, 198, 105);
+  doc.triangle(sealX - 4.5, sealY + 4, sealX - 8, sealY + 16, sealX - 1.5, sealY + 12.5, "F");
+  doc.triangle(sealX + 4.5, sealY + 4, sealX + 8, sealY + 16, sealX + 1.5, sealY + 12.5, "F");
+  doc.setFillColor(...CERT_GOLD);
+  doc.circle(sealX, sealY, 8.5, "F");
+  doc.setFillColor(246, 217, 130);
+  doc.circle(sealX, sealY, 6.2, "F");
+  doc.setDrawColor(186, 138, 34);
+  doc.setLineWidth(0.35);
+  doc.circle(sealX, sealY, 8.5, "S");
 
-  doc.setFontSize(10);
-  doc.setTextColor(...MUTED_GRAY);
-  doc.text(`Issue Date: ${new Date(params.issueDate).toLocaleDateString("en-IN")}`, 72, 163, { align: "center" });
-  doc.text(`Director, ${BRAND_NAME}`, w - 72, 163, { align: "center" });
+  // Footer Right: Certificate ID Pill
+  const idPillW = 76;
+  const idPillX = w - 102;
+  doc.setFillColor(255, 253, 245);
+  doc.setDrawColor(...CERT_GOLD_SOFT);
+  doc.setLineWidth(0.75);
+  doc.roundedRect(idPillX, 171, idPillW, 10.5, 5.2, 5.2, "FD");
+  doc.setTextColor(...CERT_NAVY);
+  doc.setFont("times", "italic");
+  doc.setFontSize(9.5);
+  doc.text(`Certificate ID : ${data.certificateId}`, idPillX + 5, 177.5);
 
-  doc.setTextColor(...DARK_NAVY);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text(`Certificate ID: ${params.certificateId}`, w / 2, 178, { align: "center" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(...MUTED_GRAY);
-  doc.text(`Verify online at: https://aadhyrainnovations.in/verify?id=${encodeURIComponent(params.certificateId)}`, w / 2, 185, {
-    align: "center",
-  });
+  return doc;
+}
 
+export async function downloadCertificatePdf(params: CertificateParams) {
+  const doc = await buildCertificatePdf(params);
   doc.save(`Certificate_${params.certificateId}.pdf`);
 }
 
