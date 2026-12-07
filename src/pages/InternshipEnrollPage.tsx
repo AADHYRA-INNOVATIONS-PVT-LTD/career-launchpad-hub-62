@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import {
   Award,
@@ -548,6 +549,23 @@ const InternshipEnrollPage = () => {
 
         {step === 1 && (
           <div className="space-y-6">
+            <Tabs
+              value={selectedProgram}
+              onValueChange={(value) => setSelectedProgram(value as ProgramType)}
+              className="w-full"
+            >
+              <TabsList className="grid w-full grid-cols-2 h-auto p-1 bg-muted/70">
+                <TabsTrigger value="hr" className="gap-2 py-2.5 text-sm font-semibold">
+                  <UserCheck className="h-4 w-4" />
+                  HR Internship
+                </TabsTrigger>
+                <TabsTrigger value="software" className="gap-2 py-2.5 text-sm font-semibold">
+                  <Code2 className="h-4 w-4" />
+                  Software Internship
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+
             <div className="grid md:grid-cols-2 gap-6">
               {(["hr", "software"] as ProgramType[]).map((code) => {
                 const item = INTERNSHIP_CATALOG[code];
