@@ -261,3 +261,23 @@
     transform: translateY(0) scale(1);
   }
 }
+
+.stipend-marquee {
+  animation: stipend-marquee-right 24s linear infinite;
+}
+
+.stipend-marquee:hover {
+  animation-play-state: paused;
+}
+
+@keyframes stipend-marquee-right {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stipend-marquee {
+    animation: none;
+    transform: none;
+  }
+}

@@ -4,6 +4,8 @@
 
 export const ALLOWED_RETURN_TO_PREFIXES = [
   '/dashboard',
+  '/project-dashboard',
+  '/student-project-payment',
   '/internships',
   '/courses',
   '/employer',
@@ -18,6 +20,8 @@ export const ALLOWED_RETURN_TO_PREFIXES = [
 export const DISALLOWED_RETURN_TO_TARGETS = [
   '/login',
   '/signup',
+  '/project-login',
+  '/project-signup',
   '/verify-email',
   '/auth/callback',
 ] as const;

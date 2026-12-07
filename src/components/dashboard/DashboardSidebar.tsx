@@ -37,6 +37,7 @@ const adminMenuItems = [
   { icon: ClipboardCheck, label: "HR Recruitment & Tasks", href: "/admin/recruitment" },
   { icon: Users, label: "Interviewers & Clients", href: "/admin/partners" },
   { icon: Calendar, label: "Trainers & Sessions", href: "/admin/training" },
+  { icon: Layers, label: "Project Dashboard", href: "/admin/project-dashboard" },
   { icon: Layers, label: "Projects & Verification", href: "/admin/projects" },
   { icon: CreditCard, label: "Payments & Invoices", href: "/admin/payments" },
   { icon: Award, label: "Docs & Certificates", href: "/admin/certificates" },
@@ -52,6 +53,7 @@ const adminMenuItems = [
 
 export type PortalRole =
   | "student"
+  | "student_project"
   | "hr_intern"
   | "software_intern"
   | "freelancer"
@@ -80,8 +82,10 @@ const DashboardSidebar = ({
 
   const hrInternLinks = [
     { icon: Home, label: "HR Intern Hub", href: "/dashboard/hr" },
+    { icon: Layers, label: "Project Dashboard", href: "/dashboard/hr/project-dashboard" },
+    { icon: FolderOpen, label: "Project Registration", href: "/dashboard/hr/student-projects" },
     { icon: ClipboardCheck, label: "HR Live Tasks", href: "/dashboard/hr-tasks" },
-    { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },
+    { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card?program=hr" },
     { icon: CreditCard, label: "Payments & Invoices", href: "/dashboard/payments" },
     { icon: Award, label: "Certificates", href: "/dashboard/certificates" },
     { icon: User, label: "Profile", href: "/dashboard/profile" },
@@ -91,7 +95,7 @@ const DashboardSidebar = ({
   const softwareInternLinks = [
     { icon: Home, label: "Software Intern Hub", href: "/dashboard/software" },
     { icon: ClipboardCheck, label: "Software Live Tasks", href: "/dashboard/software-tasks" },
-    { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },
+    { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card?program=software" },
     { icon: BookOpen, label: "My Courses", href: "/dashboard/courses" },
     { icon: Code, label: "Live Projects", href: "/dashboard/projects" },
     { icon: CreditCard, label: "Payments & Invoices", href: "/dashboard/payments" },
@@ -140,11 +144,17 @@ const DashboardSidebar = ({
     { icon: User, label: "Practitioner Profile", href: "/doctor-dashboard/profile" },
   ];
 
+  const studentProjectLinks = [
+    { icon: Home, label: "Project Dashboard", href: "/project-dashboard" },
+  ];
+
   const activeLinks =
     role === "hr_intern"
       ? hrInternLinks
       : role === "software_intern"
       ? softwareInternLinks
+      : role === "student_project"
+      ? studentProjectLinks
       : role === "freelancer"
       ? freelancerLinks
       : role === "patient"
@@ -162,6 +172,8 @@ const DashboardSidebar = ({
         return "HR Intern Portal";
       case "software_intern":
         return "Software Intern Portal";
+      case "student_project":
+        return "Student Project Portal";
       case "freelancer":
         return "Freelancer Portal";
       case "patient":
@@ -184,6 +196,8 @@ const DashboardSidebar = ({
         return "HR Intern";
       case "software_intern":
         return "Software Intern";
+      case "student_project":
+        return "Project Student";
       case "freelancer":
         return "Freelancer";
       case "patient":
@@ -204,6 +218,8 @@ const DashboardSidebar = ({
       await signOut();
       if (isAdmin) {
         navigate("/admin/login");
+      } else if (role === "student_project") {
+        navigate("/project-login");
       } else if (role === "freelancer" || role === "patient") {
         navigate(`/auth?role=${role}`);
       } else {

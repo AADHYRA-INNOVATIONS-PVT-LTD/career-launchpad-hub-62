@@ -22,10 +22,26 @@ import {
 import { mapSignupError } from '@/lib/authErrors';
 import { cn } from '@/lib/utils';
 
-export const SignupPage: React.FC = () => {
+export interface SignupPageProps {
+  defaultReturnTo?: string;
+  title?: string;
+  subtitle?: string;
+  loginPath?: string;
+  topSlot?: React.ReactNode;
+  signupType?: 'student' | 'project_portal';
+}
+
+export const SignupPage: React.FC<SignupPageProps> = ({
+  defaultReturnTo = '/dashboard',
+  title = 'Create an Account',
+  subtitle = 'Join Aadhyra to unlock student internships, courses, and certifications',
+  loginPath = '/login',
+  topSlot,
+  signupType = 'student',
+}) => {
   const [searchParams] = useSearchParams();
-  const rawReturnTo = searchParams.get('returnTo') || searchParams.get('redirect') || '/dashboard';
-  const safeReturnTo = sanitizeReturnTo(rawReturnTo, '/dashboard');
+  const rawReturnTo = searchParams.get('returnTo') || searchParams.get('redirect') || defaultReturnTo;
+  const safeReturnTo = sanitizeReturnTo(rawReturnTo, defaultReturnTo);
 
   const { signUp } = useAuth();
   const navigate = useNavigate();
@@ -74,14 +90,25 @@ export const SignupPage: React.FC = () => {
     try {
       // SECURITY: NEVER pass any role to signUp.
       // roleOrReturnTo is passed as undefined, safeReturnTo is passed as returnToParam.
-      const res = await signUp(
-        data.email,
-        data.password,
-        data.fullName,
-        normalizedPhone,
-        undefined,
-        safeReturnTo
-      );
+      const res =
+        signupType === 'project_portal'
+          ? await signUp(
+              data.email,
+              data.password,
+              data.fullName,
+              normalizedPhone,
+              undefined,
+              safeReturnTo,
+              'project_portal'
+            )
+          : await signUp(
+              data.email,
+              data.password,
+              data.fullName,
+              normalizedPhone,
+              undefined,
+              safeReturnTo
+            );
 
       if (res.error) {
         const mapped = mapSignupError(res.error);
@@ -106,13 +133,13 @@ export const SignupPage: React.FC = () => {
 
   return (
     <AuthShell
-      title="Create an Account"
-      subtitle="Join Aadhyra to unlock student internships, courses, and certifications"
+      title={title}
+      subtitle={subtitle}
       footer={
         <div className="text-center text-sm text-muted-foreground">
           Already have an account?{' '}
           <Link
-            to={`/login?returnTo=${encodeURIComponent(safeReturnTo)}`}
+            to={`${loginPath}${loginPath.includes('?') ? '&' : '?'}returnTo=${encodeURIComponent(safeReturnTo)}`}
             className="font-medium text-primary hover:underline transition-colors"
           >
             Sign in
@@ -120,6 +147,8 @@ export const SignupPage: React.FC = () => {
         </div>
       }
     >
+      {topSlot}
+
       {formError && (
         <Alert variant="destructive" className="mb-4">
           <AlertCircle className="h-4 w-4" />

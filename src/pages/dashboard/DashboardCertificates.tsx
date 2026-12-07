@@ -9,6 +9,8 @@ import {
   Award, Download, QrCode, Loader2, CheckCircle, Clock, 
   ExternalLink, GraduationCap, Briefcase, Eye, Shield, Star
 } from 'lucide-react';
+import { downloadCertificatePdf } from '@/lib/pdfGenerators';
+import { CertificatePreview } from '@/components/internship/CertificatePreview';
 
 interface Certificate {
   id: string;
@@ -171,13 +173,21 @@ const DashboardCertificates = () => {
                 </div>
 
                 <div className="flex gap-2">
-                  {cert.certificate_url && (
-                    <Button className="flex-1" size="sm" asChild>
-                      <a href={cert.certificate_url} target="_blank" rel="noopener noreferrer">
-                        <Download className="h-4 w-4 mr-2" /> Download
-                      </a>
-                    </Button>
-                  )}
+                  <Button
+                    className="flex-1"
+                    size="sm"
+                    onClick={() =>
+                      void downloadCertificatePdf({
+                        certificateId: cert.certificate_id,
+                        holderName: profile?.full_name || 'Student',
+                        programTitle: getCertificateTypeName(cert.certificate_type),
+                        issueDate: cert.issue_date,
+                        certificateType: cert.certificate_type,
+                      })
+                    }
+                  >
+                    <Download className="h-4 w-4 mr-2" /> Download PDF
+                  </Button>
                   <Button variant="outline" size="sm" onClick={() => setPreviewCert(cert)}>
                     <Eye className="h-4 w-4" />
                   </Button>
@@ -211,44 +221,33 @@ const DashboardCertificates = () => {
 
       {/* Certificate Preview Dialog */}
       <Dialog open={!!previewCert} onOpenChange={(o) => !o && setPreviewCert(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-4xl">
           <DialogHeader><DialogTitle>Certificate Preview</DialogTitle></DialogHeader>
           {previewCert && (
-            <div className="border-4 border-double border-primary/30 rounded-lg p-8 bg-gradient-to-br from-card via-card to-primary/5 relative">
-              {/* Corner decorations */}
-              <div className="absolute top-2 left-2 w-8 h-8 border-t-2 border-l-2 border-primary/40 rounded-tl-lg" />
-              <div className="absolute top-2 right-2 w-8 h-8 border-t-2 border-r-2 border-primary/40 rounded-tr-lg" />
-              <div className="absolute bottom-2 left-2 w-8 h-8 border-b-2 border-l-2 border-primary/40 rounded-bl-lg" />
-              <div className="absolute bottom-2 right-2 w-8 h-8 border-b-2 border-r-2 border-primary/40 rounded-br-lg" />
-
-              <div className="text-center space-y-4">
-                <div className="flex justify-center gap-1">
-                  {[...Array(3)].map((_, i) => <Star key={i} className="h-5 w-5 text-accent fill-accent" />)}
-                </div>
-                <div>
-                  <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground font-medium">Aadhyra Innovations Academy</p>
-                  <h2 className="text-2xl font-heading font-bold text-foreground mt-1">Certificate of {previewCert.certificate_type === 'completion' ? 'Completion' : 'Achievement'}</h2>
-                </div>
-                <div className="py-4">
-                  <p className="text-sm text-muted-foreground">This is to certify that</p>
-                  <p className="text-2xl font-bold text-primary mt-1">{profile?.full_name || 'Student Name'}</p>
-                </div>
-                <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                  has successfully completed the {getCertificateTypeName(previewCert.certificate_type)} program
-                  at Aadhyra Innovations Academy and has demonstrated proficiency in the required skills.
-                </p>
-                <div className="flex items-center justify-center gap-8 pt-4">
-                  <div className="text-center">
-                    <div className="h-px w-32 bg-border mb-1" />
-                    <p className="text-xs text-muted-foreground">Date: {new Date(previewCert.issue_date).toLocaleDateString('en-IN')}</p>
-                  </div>
-                  <div className="bg-muted p-2 rounded"><QrCode className="h-10 w-10 text-muted-foreground" /></div>
-                  <div className="text-center">
-                    <div className="h-px w-32 bg-border mb-1" />
-                    <p className="text-xs text-muted-foreground">Director, Aadhyra Innovations</p>
-                  </div>
-                </div>
-                <p className="text-[10px] text-muted-foreground pt-2">Certificate ID: {previewCert.certificate_id}</p>
+            <div className="space-y-4">
+              <CertificatePreview
+                params={{
+                  certificateId: previewCert.certificate_id,
+                  holderName: profile?.full_name || 'Student Name',
+                  programTitle: getCertificateTypeName(previewCert.certificate_type),
+                  issueDate: previewCert.issue_date,
+                  certificateType: previewCert.certificate_type,
+                }}
+              />
+              <div className="flex justify-end">
+                <Button
+                  onClick={() =>
+                    void downloadCertificatePdf({
+                      certificateId: previewCert.certificate_id,
+                      holderName: profile?.full_name || 'Student Name',
+                      programTitle: getCertificateTypeName(previewCert.certificate_type),
+                      issueDate: previewCert.issue_date,
+                      certificateType: previewCert.certificate_type,
+                    })
+                  }
+                >
+                  <Download className="h-4 w-4 mr-2" /> Download Certificate PDF
+                </Button>
               </div>
             </div>
           )}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { isProjectPortalRestrictedUser } from "@/lib/projectAccountsStore";
 import DashboardSidebar, { type PortalRole } from "@/components/dashboard/DashboardSidebar";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import { fetchUserInternships } from "@/lib/internshipDb";
@@ -23,12 +24,20 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
   useEffect(() => {
     if (!loading) {
       if (!user) {
-        navigate(isAdmin ? "/admin/login" : `/auth?role=${role === "hr_intern" || role === "software_intern" ? "student" : role}`);
+        navigate(
+          isAdmin
+            ? "/admin/login"
+            : role === "student_project"
+            ? "/project-login?returnTo=%2Fproject-dashboard"
+            : `/auth?role=${role === "hr_intern" || role === "software_intern" ? "student" : role}`,
+        );
       } else if (isAdmin && !userIsAdmin) {
         navigate("/dashboard");
+      } else if (!isAdmin && role !== "student_project" && isProjectPortalRestrictedUser(user, roles)) {
+        navigate("/project-dashboard", { replace: true });
       }
     }
-  }, [user, loading, isAdmin, userIsAdmin, navigate, role]);
+  }, [user, loading, isAdmin, userIsAdmin, roles, navigate, role]);
 
   useEffect(() => {
     let active = true;
@@ -72,6 +81,8 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
         return "HR Intern Dashboard";
       case "software_intern":
         return "Software Intern Dashboard";
+      case "student_project":
+        return "Student Project Dashboard";
       case "doctor":
         return "Medical Practitioner Portal";
       case "patient":

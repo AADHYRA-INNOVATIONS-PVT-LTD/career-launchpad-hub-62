@@ -197,9 +197,11 @@ export async function activateVerifiedOrder(
       .eq("id", payment.enrollment_id)
       .maybeSingle();
 
-    const durationDays = programType === "hr" ? 30 : 180;
+    const selectedHrMonths = programType === "hr"
+      ? Math.min(6, Math.max(1, Number(payment.selected_duration_months) || 1))
+      : null;
+    const durationDays = programType === "hr" ? Number(selectedHrMonths) * 30 : 180;
     const startDate = new Date();
-    const endDate = new Date(startDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
     // Assign default trainer for software interns
     let defaultTrainerId: string | null = null;
@@ -223,6 +225,11 @@ export async function activateVerifiedOrder(
       .eq("program_type", programType)
       .maybeSingle();
 
+    const effectiveStartDate = existingIntern?.start_date
+      ? new Date(`${existingIntern.start_date}T00:00:00`)
+      : startDate;
+    const effectiveEndDate = new Date(effectiveStartDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
     if (existingIntern) {
       const { data: updatedIntern, error: updIntErr } = await admin
         .from("internships")
@@ -231,8 +238,9 @@ export async function activateVerifiedOrder(
           plan_id: payment.plan_id,
           enrollment_id: payment.enrollment_id,
           trainer_id: existingIntern.trainer_id ?? defaultTrainerId,
-          start_date: existingIntern.start_date ?? startDate.toISOString().slice(0, 10),
-          end_date: existingIntern.end_date ?? endDate.toISOString().slice(0, 10),
+          start_date: effectiveStartDate.toISOString().slice(0, 10),
+          end_date: effectiveEndDate.toISOString().slice(0, 10),
+          duration_months: selectedHrMonths,
         })
         .eq("id", existingIntern.id)
         .select("*")
@@ -252,8 +260,9 @@ export async function activateVerifiedOrder(
           trainer_id: defaultTrainerId,
           batch_name: programType === "software" ? "Batch-2026-A" : "HR-Cohort-2026",
           status: "active",
-          start_date: startDate.toISOString().slice(0, 10),
-          end_date: endDate.toISOString().slice(0, 10),
+          start_date: effectiveStartDate.toISOString().slice(0, 10),
+          end_date: effectiveEndDate.toISOString().slice(0, 10),
+          duration_months: selectedHrMonths,
           stipend_status: "performance_based",
           fte_status: "performance_based",
         })
@@ -269,7 +278,7 @@ export async function activateVerifiedOrder(
       .from("user_roles")
       .upsert({ user_id: payment.user_id, role: targetRole }, { onConflict: "user_id,role" });
 
-    // Initialize 3 HR tasks if HR internship
+    // Start Task 1 at enrollment. Later task clocks begin when each task unlocks.
     if (programType === "hr" && internshipRecord?.id) {
       const internId = String(internshipRecord.id);
       const hrTasksSeed = [
@@ -279,7 +288,7 @@ export async function activateVerifiedOrder(
           task_number: 1,
           title: "Task 1: Paid Software Intern Recruitment (Min 2)",
           target_count: 2,
-          due_at: new Date(startDate.getTime() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+          due_at: new Date(effectiveStartDate.getTime() + 5 * 24 * 60 * 60 * 1000).toISOString(),
         },
         {
           internship_id: internId,
@@ -287,7 +296,7 @@ export async function activateVerifiedOrder(
           task_number: 2,
           title: "Task 2: Paid HR Intern Recruitment (8-10 Interns)",
           target_count: 8,
-          due_at: new Date(startDate.getTime() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+          due_at: null,
         },
         {
           internship_id: internId,
@@ -295,16 +304,24 @@ export async function activateVerifiedOrder(
           task_number: 3,
           title: "Task 3: Capstone Specialization (Select 1)",
           target_count: 1,
-          due_at: new Date(startDate.getTime() + 20 * 24 * 60 * 60 * 1000).toISOString(),
+          due_at: null,
+        },
+        {
+          internship_id: internId,
+          user_id: payment.user_id,
+          task_number: 4,
+          title: "Task 4: Student Project Acquisition (Min 5)",
+          target_count: 5,
+          due_at: null,
         },
       ];
 
       for (const t of hrTasksSeed) {
-        await admin.from("hr_task_submissions").upsert(t, { onConflict: "internship_id,task_number" });
+        await admin.from("hr_task_submissions").upsert(t, { onConflict: "internship_id,task_number", ignoreDuplicates: true });
       }
     }
 
-    // Initialize sequential 4 Software Internship tasks if Software internship
+    // Initialize sequential 6 Software Internship tasks if Software internship
     if (programType === "software" && internshipRecord?.id) {
       await admin.rpc("initialize_software_tasks_for_internship", {
         _internship_id: String(internshipRecord.id),
@@ -320,7 +337,9 @@ export async function activateVerifiedOrder(
     const recipientEmail = authUserRes?.user?.email || "";
     const recipientName = profile?.full_name || "Intern";
     const resolvedInternCode = String(internshipRecord?.intern_code || internCode);
-    const programTitle = programType === "hr" ? "HR Internship Program (30 Days)" : "Software Internship Program (6 Months)";
+    const programTitle = programType === "hr"
+      ? `HR Internship Program (${selectedHrMonths} ${selectedHrMonths === 1 ? "Month" : "Months"})`
+      : "Software Internship Program (6 Months)";
 
     // Create Invoice
     const invoiceNumber = generateCode("INV-ADH");
@@ -361,7 +380,7 @@ export async function activateVerifiedOrder(
         doc_type: "id_card",
         doc_number: generateCode("IDC-ADH"),
         title: `${programTitle} — Official Intern ID Card`,
-        metadata: { intern_code: resolvedInternCode, program_type: programType, valid_until: endDate.toISOString().slice(0, 10) },
+        metadata: { intern_code: resolvedInternCode, program_type: programType, valid_until: effectiveEndDate.toISOString().slice(0, 10) },
       },
       {
         user_id: payment.user_id,
