@@ -100,7 +100,7 @@ const DashboardLayout = ({ isAdmin, role = "student" }: DashboardLayoutProps) =>
 
   return (
     <div className="min-h-screen bg-background flex">
-      <div className="hidden lg:block">
+      <div className="hidden lg:block shrink-0">
         <DashboardSidebar isAdmin={isAdmin} role={effectiveRole} hasHr={hasHr} hasSw={hasSw} />
       </div>
 

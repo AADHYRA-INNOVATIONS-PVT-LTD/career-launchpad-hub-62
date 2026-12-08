@@ -85,6 +85,7 @@ import DashboardProgress from "./pages/dashboard/DashboardProgress";
 import HRInternDashboard from "./pages/dashboard/HRInternDashboard";
 import HRProjectDashboardPage from "./pages/dashboard/HRProjectDashboardPage";
 import HRStudentProjectsPage from "./pages/dashboard/HRStudentProjectsPage";
+import HRSoftwareProjectsPage from "./pages/dashboard/HRSoftwareProjectsPage";
 import StudentProjectDashboard from "./pages/dashboard/StudentProjectDashboard";
 import SoftwareInternDashboard from "./pages/dashboard/SoftwareInternDashboard";
 import SoftwareTasksPage from "./pages/dashboard/SoftwareTasksPage";
@@ -220,6 +221,7 @@ const App = () => (
               <Route index element={<HRInternDashboard />} />
               <Route path="project-dashboard" element={<HRProjectDashboardPage />} />
               <Route path="student-projects" element={<HRStudentProjectsPage />} />
+              <Route path="assigned-projects" element={<HRSoftwareProjectsPage />} />
             </Route>
 
             {/* Isolated Software Intern Dashboard (zero HR recruitment tasks) */}

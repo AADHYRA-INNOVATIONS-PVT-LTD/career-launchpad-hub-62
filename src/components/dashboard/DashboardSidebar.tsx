@@ -84,6 +84,7 @@ const DashboardSidebar = ({
     { icon: Home, label: "HR Intern Hub", href: "/dashboard/hr" },
     { icon: Layers, label: "Project Dashboard", href: "/dashboard/hr/project-dashboard" },
     { icon: FolderOpen, label: "Project Registration", href: "/dashboard/hr/student-projects" },
+    { icon: Briefcase, label: "HR Assigned Projects", href: "/dashboard/hr/assigned-projects" },
     { icon: ClipboardCheck, label: "HR Live Tasks", href: "/dashboard/hr-tasks" },
     { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card?program=hr" },
     { icon: CreditCard, label: "Payments & Invoices", href: "/dashboard/payments" },
@@ -231,8 +232,8 @@ const DashboardSidebar = ({
   };
 
   return (
-    <aside className="w-64 bg-card border-r border-border min-h-screen flex flex-col">
-      <div className="p-4 border-b border-border">
+    <aside className="w-64 bg-card border-r border-border h-full lg:h-screen lg:sticky lg:top-0 flex flex-col overflow-hidden">
+      <div className="p-4 border-b border-border shrink-0">
         <Link to="/" className="flex items-center gap-2">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg gradient-primary">
             <GraduationCap className="h-6 w-6 text-primary-foreground" />
@@ -244,7 +245,7 @@ const DashboardSidebar = ({
         </Link>
       </div>
 
-      <div className="p-4 border-b border-border">
+      <div className="p-4 border-b border-border shrink-0">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
             <User className="h-5 w-5 text-primary" />
@@ -256,7 +257,7 @@ const DashboardSidebar = ({
         </div>
       </div>
 
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+      <nav className="flex-1 min-h-0 p-3 space-y-1 overflow-y-auto">
         {menuItems.map((item) => {
           const isActive =
             location.pathname === item.href ||
@@ -278,7 +279,7 @@ const DashboardSidebar = ({
         })}
       </nav>
 
-      <div className="p-4 border-t border-border">
+      <div className="p-4 border-t border-border shrink-0 bg-card">
         <Button
           variant="ghost"
           className="w-full justify-start text-muted-foreground hover:text-destructive"

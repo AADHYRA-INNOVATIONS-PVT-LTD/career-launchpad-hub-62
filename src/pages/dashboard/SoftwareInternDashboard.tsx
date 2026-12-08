@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,16 +12,21 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   BookOpen,
+  Briefcase,
   Calendar,
   CheckCircle2,
   ClipboardCheck,
   Code2,
+  Copy,
   ExternalLink,
   FolderGit2,
+  GraduationCap,
   Loader2,
   Send,
   ShieldAlert,
+  Sparkles,
   User,
+  UserCheck,
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,16 +36,21 @@ import {
   fetchUserInternships,
   untypedSupabase,
 } from "@/lib/internshipDb";
+import {
+  fetchInternAssignedProjectsEnriched,
+  HR_ASSIGNED_PROJECTS_SYNC_EVENT,
+  subscribeToHrAssignedProjectsRealtime,
+} from "@/lib/hrSoftwareProjectsDb";
 import type {
   AssignmentRecord,
   AssignmentSubmission,
+  HrStudentProject,
   InternDocument,
   InternshipProject,
   InternshipRecord,
   InvoiceRecord,
   SessionAttendance,
   TrainingSession,
-  HrStudentProject,
 } from "@/types/internship";
 import { InternDocumentsPanel } from "@/components/internship/InternDocumentsPanel";
 import { HrAssignedProjectsPanel } from "@/components/internship/HrAssignedProjectsPanel";
@@ -55,11 +65,16 @@ const projectAssignedToIntern = (project: HrStudentProject, identifiers: string[
   if (identifiers.some((identifier) => normalizedRef(identifier) === assigned)) return true;
 
   const assignedDigits = onlyDigits(assigned);
-  return assignedDigits.length >= 10 && identifiers.some((identifier) => {
-    const identifierDigits = onlyDigits(identifier);
-    return identifierDigits.length >= 10 &&
-      (identifierDigits.endsWith(assignedDigits.slice(-10)) || assignedDigits.endsWith(identifierDigits.slice(-10)));
-  });
+  return (
+    assignedDigits.length >= 10 &&
+    identifiers.some((identifier) => {
+      const identifierDigits = onlyDigits(identifier);
+      return (
+        identifierDigits.length >= 10 &&
+        (identifierDigits.endsWith(assignedDigits.slice(-10)) || assignedDigits.endsWith(identifierDigits.slice(-10)))
+      );
+    })
+  );
 };
 
 interface CertLite {
@@ -76,6 +91,7 @@ const badgeForStatus = (status: string) => {
     case "graded":
     case "verified":
     case "completed":
+    case "active":
       return <Badge className="bg-healthcare text-white capitalize">{status}</Badge>;
     case "late":
     case "needs_revision":
@@ -90,6 +106,15 @@ const badgeForStatus = (status: string) => {
 };
 
 const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: string }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab") || defaultTab;
+  const [activeTab, setActiveTab] = useState(requestedTab);
+
+  useEffect(() => {
+    const paramTab = searchParams.get("tab");
+    if (paramTab) setActiveTab(paramTab);
+  }, [searchParams]);
+
   const { user, profile, isAdmin } = useAuth();
   const [loading, setLoading] = useState(true);
   const [internship, setInternship] = useState<InternshipRecord | null>(null);
@@ -103,6 +128,7 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [certificates, setCertificates] = useState<CertLite[]>([]);
   const [hrAssignedProjects, setHrAssignedProjects] = useState<HrStudentProject[]>([]);
+  const [individualHrProjectsCount, setIndividualHrProjectsCount] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
   const [savingProjectStatus, setSavingProjectStatus] = useState<string | null>(null);
 
@@ -131,8 +157,12 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
         }
       }
       const identifiers = [user.id, user.email, profile?.mobile, intern?.intern_code].filter((value): value is string => Boolean(value));
-      const studentProjects = await fetchAllStudentProjects();
+      const [studentProjects, directHrProjects] = await Promise.all([
+        fetchAllStudentProjects(),
+        fetchInternAssignedProjectsEnriched(user.id, intern?.intern_code ?? null).catch(() => []),
+      ]);
       setHrAssignedProjects(studentProjects.filter((project) => projectAssignedToIntern(project, identifiers)));
+      setIndividualHrProjectsCount(directHrProjects.length);
       if (intern) {
         const data = await fetchSoftwareWorkspaceData(user.id, intern.id);
         setSessions(data.sessions);
@@ -154,12 +184,27 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     void loadWorkspace();
     const onProjectsUpdated = () => void loadWorkspace();
     window.addEventListener(STUDENT_PROJECTS_UPDATED_EVENT, onProjectsUpdated);
+    window.addEventListener(HR_ASSIGNED_PROJECTS_SYNC_EVENT, onProjectsUpdated);
     window.addEventListener("storage", onProjectsUpdated);
+    const unsubRealtime = subscribeToHrAssignedProjectsRealtime(() => void loadWorkspace());
     return () => {
       window.removeEventListener(STUDENT_PROJECTS_UPDATED_EVENT, onProjectsUpdated);
+      window.removeEventListener(HR_ASSIGNED_PROJECTS_SYNC_EVENT, onProjectsUpdated);
       window.removeEventListener("storage", onProjectsUpdated);
+      unsubRealtime();
     };
   }, [loadWorkspace]);
+
+  const copyInternCode = async () => {
+    const code = internship?.intern_code;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success(`Copied Software Intern ID: ${code}`);
+    } catch {
+      toast.info(`Software Intern ID: ${code}`);
+    }
+  };
 
   const handleSubmitAssignment = async (assignmentId: string) => {
     if (!user || !internship) return;
@@ -222,13 +267,11 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     }
   };
 
-  const isDevUnlockedPreview = import.meta.env.DEV && !internship;
-
   const handleProjectWorkStatus = async (project: HrStudentProject, workStatus: NonNullable<HrStudentProject["work_status"]>) => {
     setSavingProjectStatus(project.project_code);
     try {
       const updated = await updateStudentProjectWorkStatus({ projectCode: project.project_code, workStatus });
-      setHrAssignedProjects((current) => current.map((item) => item.project_code === updated.project_code ? updated : item));
+      setHrAssignedProjects((current) => current.map((item) => (item.project_code === updated.project_code ? updated : item)));
       toast.success(`Project ${project.project_code} marked ${workStatus.replace(/_/g, " ")}.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update project status.");
@@ -268,6 +311,7 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
     );
   }
 
+  const internCode = internship?.intern_code || null;
   const presentCount = attendance.filter((a) => a.status === "present" || a.status === "late").length;
   const attendancePct = sessions.length > 0 ? Math.round((presentCount / sessions.length) * 100) : 0;
   const submittedCount = submissions.length;
@@ -275,115 +319,216 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
   const allAssignmentsSubmitted =
     assignments.length > 0 && assignments.every((a) => submissions.some((s) => s.assignment_id === a.id));
   const allSoftwareTasksCompleted =
-    internship.status === "completed" ||
+    internship?.status === "completed" ||
     (allAssignmentsSubmitted && verifiedProjects > 0);
   const overallProgress = Math.min(
     100,
     Math.round(
-      ((submittedCount / Math.max(1, assignments.length)) * 50) +
-        ((presentCount / Math.max(1, sessions.length)) * 25) +
+      (submittedCount / Math.max(1, assignments.length)) * 50 +
+        (presentCount / Math.max(1, sessions.length)) * 25 +
         (verifiedProjects > 0 ? 25 : projects.length > 0 ? 10 : 0),
     ),
   );
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="rounded-2xl gradient-hero text-primary-foreground p-6 md:p-8 shadow-card">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <Badge className="bg-white/20 text-white border-white/30 mb-2">
-              6-Month Software Engineering Internship · Live Online Track
-            </Badge>
-            <h1 className="font-heading text-2xl md:text-3xl font-bold">
-              Welcome, {profile?.full_name || "Software Intern"}
-            </h1>
-            <p className="text-primary-foreground/80 text-sm mt-1">
-              Software Intern ID: <strong className="text-white">{internship?.intern_code || "TEST-PREVIEW"}</strong> · Cohort:{" "}
-              {internship?.batch_name || "Batch-2026-A"} · {internship?.start_date || "-"} to {internship?.end_date || "-"}
-            </p>
-          </div>
-          <div className="bg-white/10 backdrop-blur rounded-xl p-4 border border-white/20 min-w-[210px]">
-            <p className="text-xs uppercase tracking-wider text-white/75">Course & Project Progress</p>
-            <p className="text-2xl font-bold mt-1">{overallProgress}% Complete</p>
-            <Progress value={overallProgress} className="h-2 mt-2 bg-white/20" />
-          </div>
+      {/* Top Header matching HR Intern Hub Layout */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-heading font-bold">Software Internship — Engineering Hub</h2>
+          <p className="text-muted-foreground text-sm">
+            Track live sessions, attendance, practical assignments, HR assigned projects, and official internship credentials.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {internCode ? (
+            <>
+              <Badge className="bg-primary/10 text-primary border-primary/20 px-3 py-1.5 font-mono">
+                Software Intern ID: {internCode}
+              </Badge>
+              <Button size="sm" variant="outline" onClick={copyInternCode} className="gap-1.5 h-8 text-xs">
+                <Copy className="h-3.5 w-3.5" /> Copy ID
+              </Button>
+            </>
+          ) : (
+            <Button asChild variant="accent">
+              <Link to="/internships/enroll?program=software">Activate Software Internship (₹4,999)</Link>
+            </Button>
+          )}
         </div>
       </div>
 
-      {isDevUnlockedPreview && (
+      {!internship && (
         <Alert className="border-primary/30 bg-primary/5">
-          <ShieldAlert className="h-4 w-4 text-primary" />
-          <AlertTitle>Local Testing Preview Mode (Unlocked)</AlertTitle>
-          <AlertDescription className="text-xs text-muted-foreground">
-            Your logged-in account is viewing Software Intern Hub unlocked in local dev mode. Complete the ₹4,999 enrollment checkout to test live Razorpay verification and DB-backed submissions.
+          <UserCheck className="h-4 w-4 text-primary" />
+          <AlertTitle>Enroll in the 6-Month Software Engineering Internship (₹4,999) to Activate Full Features</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground mt-1">
+            <span>
+              Complete enrollment to receive your Unique Software Intern ID, live training sessions, HR assigned projects, Offer Letter, and Certificate.
+            </span>
+            <Button asChild size="sm" variant="accent">
+              <Link to="/internships/enroll?program=software">Enroll for ₹4,999</Link>
+            </Button>
           </AlertDescription>
         </Alert>
       )}
 
-      {/* Performance & merit evaluation notice */}
-      <Alert className="border-amber-300/60 bg-amber-50/50 dark:bg-amber-950/20">
-        <ShieldAlert className="h-4 w-4 text-amber-600" />
-        <AlertTitle>Performance-Based Stipend &amp; FTE Opportunity</AlertTitle>
-        <AlertDescription className="text-xs text-muted-foreground">
-          Stipend opportunities (up to ₹20,000) and FTE conversion opportunities are strictly performance-based and evaluated on live session attendance, graded assignments, verified project delivery, and admin approval.
-        </AlertDescription>
-      </Alert>
+      {/* Overall Progress Card matching HR Hub */}
+      <Card className="shadow-card">
+        <CardContent className="pt-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium">Overall Internship &amp; Training Progress</span>
+            <span className="text-sm text-muted-foreground">{overallProgress}% completed</span>
+          </div>
+          <Progress value={overallProgress} className="h-2.5" />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
+            <div className={`p-2 rounded-lg border flex items-center gap-2 ${attendancePct >= 75 ? "bg-healthcare/10 border-healthcare/30 text-healthcare" : "bg-primary/5 border-primary/30 text-primary"}`}>
+              <Video className="h-4 w-4 shrink-0" />
+              <span className="font-medium truncate">Attendance ({attendancePct}%)</span>
+            </div>
+            <div className={`p-2 rounded-lg border flex items-center gap-2 ${allAssignmentsSubmitted ? "bg-healthcare/10 border-healthcare/30 text-healthcare" : "bg-primary/5 border-primary/30 text-primary"}`}>
+              <ClipboardCheck className="h-4 w-4 shrink-0" />
+              <span className="font-medium truncate">Assignments ({submittedCount}/{assignments.length})</span>
+            </div>
+            <div className={`p-2 rounded-lg border flex items-center gap-2 ${verifiedProjects > 0 ? "bg-healthcare/10 border-healthcare/30 text-healthcare" : "bg-primary/5 border-primary/30 text-primary"}`}>
+              <FolderGit2 className="h-4 w-4 shrink-0" />
+              <span className="font-medium truncate">Capstone Projects ({verifiedProjects}/{projects.length})</span>
+            </div>
+            <div className="p-2 rounded-lg border flex items-center gap-2 bg-primary/5 border-primary/30 text-primary">
+              <Briefcase className="h-4 w-4 shrink-0" />
+              <span className="font-medium truncate">HR Assigned ({individualHrProjectsCount})</span>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
-      <Tabs defaultValue={defaultTab} className="space-y-6">
+      {/* Performance Stipend Banner matching HR Hub */}
+      <div className="overflow-hidden rounded-2xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-100 px-4 py-3 shadow-sm dark:from-amber-950 dark:via-yellow-950/80 dark:to-orange-950">
+        <div className="relative flex items-center gap-3 sm:gap-4">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md">
+            <Sparkles className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-extrabold text-amber-950 dark:text-amber-100">
+              Performance-based stipend opportunity: Up to ₹20,000 + FTE Conversion
+            </p>
+            <p className="mt-0.5 text-xs text-amber-900/80 dark:text-amber-200/80">
+              Eligibility is strictly performance-based on live session attendance, graded assignments, HR-assigned delivery, and Admin evaluation.
+            </p>
+          </div>
+          <Badge className="hidden shrink-0 border-amber-500/30 bg-white/70 text-amber-900 shadow-sm sm:inline-flex dark:bg-amber-900 dark:text-amber-100">
+            Performance reward
+          </Badge>
+        </div>
+      </div>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(next) => {
+          setActiveTab(next);
+          if (searchParams.get("tab")) {
+            setSearchParams({ tab: next }, { replace: true });
+          }
+        }}
+        className="space-y-6"
+      >
         <TabsList className="flex flex-wrap h-auto gap-1 bg-muted/60 p-1">
-          <TabsTrigger value="overview">Overview & Trainer</TabsTrigger>
+          <TabsTrigger value="overview">Overview &amp; Trainer</TabsTrigger>
           <TabsTrigger value="sessions">Live Sessions ({sessions.length})</TabsTrigger>
           <TabsTrigger value="attendance">Attendance ({attendancePct}%)</TabsTrigger>
           <TabsTrigger value="assignments">Assignments ({submittedCount}/{assignments.length})</TabsTrigger>
           <TabsTrigger value="hr-projects">HR Projects ({hrAssignedProjects.length})</TabsTrigger>
           <TabsTrigger value="projects">Projects ({projects.length})</TabsTrigger>
-          <TabsTrigger value="hr-assigned-projects">HR Assigned Projects</TabsTrigger>
-          <TabsTrigger value="documents">Documents & Certificate</TabsTrigger>
+          <TabsTrigger value="hr-assigned-projects">
+            HR Assigned Projects ({individualHrProjectsCount})
+          </TabsTrigger>
+          <TabsTrigger value="documents">Documents &amp; Certificate</TabsTrigger>
         </TabsList>
 
-        {/* Overview & Trainer */}
+        {/* Overview & Trainer — 3-Card Layout matching HR Hub */}
         <TabsContent value="overview" className="space-y-6">
           <div className="grid md:grid-cols-3 gap-4">
+            {/* Card 1 – Software Intern Profile */}
             <Card className="shadow-card">
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm text-muted-foreground">Software Intern Profile</CardTitle>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <User className="h-4 w-4 text-primary" /> Software Intern Profile
+                </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <p className="font-semibold text-base">{profile?.full_name}</p>
-                <p className="text-muted-foreground">{user?.email}</p>
-                <p className="text-muted-foreground">{profile?.qualification || "Engineering / CS Track"}</p>
-                <Badge variant="outline" className="mt-2 font-mono">{internship?.intern_code || "TEST-PREVIEW"}</Badge>
-              </CardContent>
-            </Card>
-
-            <Card className="shadow-card">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm text-muted-foreground">6-Month Course Details</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <p className="font-semibold text-base">Software Internship (₹4,999 · 6 Months)</p>
-                <p className="text-muted-foreground">Live Online Trainer-Led · Practical Assignments · Capstone</p>
-                <p className="text-muted-foreground">Attendance: <strong>{attendancePct}%</strong></p>
-              </CardContent>
-            </Card>
-
-            <Card className="shadow-card">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm text-muted-foreground">Assigned Trainer</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <div className="flex items-center gap-2">
-                  <User className="h-4 w-4 text-primary" />
-                  <p className="font-semibold text-base">{internship?.trainer?.full_name || internship?.mentor_name || "Arjun Nair"}</p>
+              <CardContent className="space-y-2 text-sm">
+                <p className="font-semibold text-base">{profile?.full_name || "Software Intern"}</p>
+                <p className="text-muted-foreground text-xs break-all">{user?.email || "—"}</p>
+                <p className="text-muted-foreground text-xs">
+                  Education: <span className="text-foreground font-medium">{profile?.qualification || "Not specified"}</span>
+                </p>
+                <div className="pt-1 flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs bg-muted px-2 py-1 rounded border">
+                    ID: <strong>{internCode || "PENDING"}</strong>
+                  </span>
+                  {internship?.status && badgeForStatus(internship.status)}
                 </div>
-                <p className="text-xs text-primary font-medium">{internship?.trainer?.specialization || "Full-Stack Engineering"}</p>
-                <p className="text-xs text-muted-foreground">{internship?.trainer?.email || "Trainer assigned to cohort"}</p>
-                {internship?.trainer?.bio && <p className="text-xs text-muted-foreground pt-1">{internship.trainer.bio}</p>}
+              </CardContent>
+            </Card>
+
+            {/* Card 2 – Internship Details */}
+            <Card className="shadow-card">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <GraduationCap className="h-4 w-4 text-primary" /> Internship Details
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1.5 text-xs">
+                <p className="font-semibold text-sm text-foreground">
+                  Software Internship Program · ₹4,999
+                </p>
+                <p className="text-muted-foreground">
+                  Duration: <strong className="text-foreground">{internship?.duration_months || 6} Months</strong>
+                  {internship?.start_date ? ` (${internship.start_date} to ${internship.end_date || "Ongoing"})` : ""}
+                </p>
+                <p className="text-muted-foreground">
+                  Cohort / Track: <strong className="text-foreground">{internship?.batch_name || "Assigned upon activation"}</strong>
+                </p>
+                <p className="text-muted-foreground">
+                  Attendance Rate: <strong className="text-foreground">{attendancePct}%</strong> ({presentCount}/{sessions.length} sessions)
+                </p>
+                <div className="pt-1">
+                  {badgeForStatus(internship?.status || "preview")}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Card 3 – Assigned Trainer */}
+            <Card className="shadow-card">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <UserCheck className="h-4 w-4 text-primary" /> Assigned Trainer
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1.5 text-xs">
+                <p className="font-semibold text-sm text-foreground">
+                  {internship?.trainer?.full_name || internship?.mentor_name || "Pending Trainer Assignment"}
+                </p>
+                <p className="text-primary font-medium">
+                  {internship?.trainer?.specialization || "Full-Stack Software Engineering Mentor"}
+                </p>
+                <p className="text-muted-foreground break-all">
+                  {internship?.trainer?.email || "Trainer contact available once cohort starts"}
+                </p>
+                {internship?.trainer?.experience_years && (
+                  <p className="text-muted-foreground">
+                    Experience: <strong className="text-foreground">{internship.trainer.experience_years}+ years</strong>
+                  </p>
+                )}
+                {internship?.trainer?.bio && (
+                  <p className="text-muted-foreground leading-relaxed pt-1 line-clamp-3">
+                    {internship.trainer.bio}
+                  </p>
+                )}
               </CardContent>
             </Card>
           </div>
 
+          {/* Quick Jump to Separate Software Live Tasks (6 Stages) */}
           <Card className="shadow-card border-primary/25 bg-primary/5">
             <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
@@ -391,11 +536,28 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
                   <ClipboardCheck className="h-5 w-5 text-primary" /> Software Live Tasks (6 Sequential Stages)
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  View complete problem statements, technical specs, submit GitHub &amp; live deployments, and track your 100-mark evaluations. Completing each task unlocks the next milestone automatically.
+                  Separate from HR Assigned Projects: solve interactive 6-stage challenges, debugging labs, SQL/API exercises, and capstone milestones evaluated out of 100 marks.
                 </p>
               </div>
               <Button asChild className="shrink-0 gap-1.5">
                 <Link to="/dashboard/software-tasks">Open Software Live Tasks</Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* HR Assigned Projects Summary Quick Jump */}
+          <Card className="shadow-card">
+            <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="font-heading font-semibold text-base flex items-center gap-2">
+                  <Briefcase className="h-5 w-5 text-primary" /> HR Coordinator Assigned Projects ({individualHrProjectsCount})
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Projects assigned directly by your HR Coordinator using your Unique Software Intern ID appear in your <strong>HR Assigned Projects</strong> tab automatically.
+                </p>
+              </div>
+              <Button type="button" variant="outline" onClick={() => setActiveTab("hr-assigned-projects")} className="shrink-0 gap-1.5">
+                View HR Assigned Projects
               </Button>
             </CardContent>
           </Card>
@@ -461,18 +623,22 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
               <CardDescription>Marked by your trainer/admin after live online sessions</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {sessions.map((s) => {
-                const record = attendance.find((a) => a.session_id === s.id);
-                return (
-                  <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border text-sm">
-                    <div>
-                      <p className="font-medium">{s.title}</p>
-                      <p className="text-xs text-muted-foreground">{new Date(s.session_date).toLocaleDateString("en-IN")}</p>
+              {sessions.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-6">No attendance records yet.</p>
+              ) : (
+                sessions.map((s) => {
+                  const record = attendance.find((a) => a.session_id === s.id);
+                  return (
+                    <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border text-sm">
+                      <div>
+                        <p className="font-medium">{s.title}</p>
+                        <p className="text-xs text-muted-foreground">{new Date(s.session_date).toLocaleDateString("en-IN")}</p>
+                      </div>
+                      {record ? badgeForStatus(record.status) : <Badge variant="outline">Not Marked Yet</Badge>}
                     </div>
-                    {record ? badgeForStatus(record.status) : <Badge variant="outline">Not Marked Yet</Badge>}
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -549,55 +715,58 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
           )}
         </TabsContent>
 
-        {/* Project-Based Learning */}
+        {/* HR Task 4 Client/Student Projects */}
         <TabsContent value="hr-projects" className="space-y-4">
           {hrAssignedProjects.length === 0 ? (
             <Card><CardContent className="py-10 text-center text-muted-foreground">No Task 4 projects have been assigned to your Software Intern ID, email, or mobile number.</CardContent></Card>
-          ) : hrAssignedProjects.map((project) => (
-            <Card key={project.id} className="shadow-card">
-              <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <Badge variant="secondary" className="mb-2 font-mono">{project.project_code}</Badge>
-                    <CardTitle className="text-base">{project.project_title}</CardTitle>
-                    <CardDescription>{project.project_description}</CardDescription>
+          ) : (
+            hrAssignedProjects.map((project) => (
+              <Card key={project.id} className="shadow-card">
+                <CardHeader>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <Badge variant="secondary" className="mb-2 font-mono">{project.project_code}</Badge>
+                      <CardTitle className="text-base">{project.project_title}</CardTitle>
+                      <CardDescription>{project.project_description}</CardDescription>
+                    </div>
+                    <Badge className="bg-healthcare text-white">
+                      {project.payment_status === "fully_paid" ? "Payment verified" : "Advance verified"} · {project.work_status?.replace(/_/g, " ") || "not started"}
+                    </Badge>
                   </div>
-                  <Badge className="bg-healthcare text-white">
-                    {project.payment_status === "fully_paid" ? "Payment verified" : "Advance verified"} · {project.work_status?.replace(/_/g, " ") || "not started"}
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
-                <p><span className="text-xs text-muted-foreground">{project.project_category === "company" ? "Company" : project.project_category === "individual_client" ? "Client" : "Student"}</span><br /><strong>{project.contact_name || project.student_name}</strong></p>
-                {project.project_category === "college_student" && <p><span className="text-xs text-muted-foreground">College</span><br /><strong>{project.college}</strong></p>}
-                {project.mobile && <p><span className="text-xs text-muted-foreground">Contact mobile</span><br /><strong>{project.mobile}</strong></p>}
-                {project.contact_email && <p><span className="text-xs text-muted-foreground">Contact email</span><br /><strong>{project.contact_email}</strong></p>}
-                <p><span className="text-xs text-muted-foreground">Project fee</span><br /><strong>₹{project.amount_inr.toLocaleString("en-IN")}</strong></p>
-                <p><span className="text-xs text-muted-foreground">Deadline</span><br /><strong>{project.duration_days || 3} days</strong></p>
-                {project.address && <p className="sm:col-span-2"><span className="text-xs text-muted-foreground">Address</span><br /><strong>{project.address}</strong></p>}
-                {project.requirements && <p className="sm:col-span-2"><span className="text-xs text-muted-foreground">Requirements</span><br />{project.requirements}</p>}
-                <div className="sm:col-span-2 flex flex-wrap items-center gap-2 border-t pt-3">
-                  <span className="text-xs text-muted-foreground">Project progress:</span>
-                  <select
-                    value={project.work_status || "not_started"}
-                    disabled={savingProjectStatus === project.project_code}
-                    onChange={(event) => void handleProjectWorkStatus(project, event.target.value as NonNullable<HrStudentProject["work_status"]>)}
-                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="not_started">Not started</option>
-                    <option value="in_progress">In progress</option>
-                    <option value="under_review">Under review</option>
-                    <option value="completed">Completed</option>
-                  </select>
-                  {savingProjectStatus === project.project_code && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
-                  {project.work_status_updated_at && <span className="text-xs text-muted-foreground">Updated {new Date(project.work_status_updated_at).toLocaleString("en-IN")}</span>}
-                  {project.work_status_note && <span className="w-full text-xs text-muted-foreground">{project.work_status_note}</span>}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </CardHeader>
+                <CardContent className="grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
+                  <p><span className="text-xs text-muted-foreground">{project.project_category === "company" ? "Company" : project.project_category === "individual_client" ? "Client" : "Student"}</span><br /><strong>{project.contact_name || project.student_name}</strong></p>
+                  {project.project_category === "college_student" && <p><span className="text-xs text-muted-foreground">College</span><br /><strong>{project.college}</strong></p>}
+                  {project.mobile && <p><span className="text-xs text-muted-foreground">Contact mobile</span><br /><strong>{project.mobile}</strong></p>}
+                  {project.contact_email && <p><span className="text-xs text-muted-foreground">Contact email</span><br /><strong>{project.contact_email}</strong></p>}
+                  <p><span className="text-xs text-muted-foreground">Project fee</span><br /><strong>₹{project.amount_inr.toLocaleString("en-IN")}</strong></p>
+                  <p><span className="text-xs text-muted-foreground">Deadline</span><br /><strong>{project.duration_days || 3} days</strong></p>
+                  {project.address && <p className="sm:col-span-2"><span className="text-xs text-muted-foreground">Address</span><br /><strong>{project.address}</strong></p>}
+                  {project.requirements && <p className="sm:col-span-2"><span className="text-xs text-muted-foreground">Requirements</span><br />{project.requirements}</p>}
+                  <div className="sm:col-span-2 flex flex-wrap items-center gap-2 border-t pt-3">
+                    <span className="text-xs text-muted-foreground">Project progress:</span>
+                    <select
+                      value={project.work_status || "not_started"}
+                      disabled={savingProjectStatus === project.project_code}
+                      onChange={(event) => void handleProjectWorkStatus(project, event.target.value as NonNullable<HrStudentProject["work_status"]>)}
+                      className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="not_started">Not started</option>
+                      <option value="in_progress">In progress</option>
+                      <option value="under_review">Under review</option>
+                      <option value="completed">Completed</option>
+                    </select>
+                    {savingProjectStatus === project.project_code && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+                    {project.work_status_updated_at && <span className="text-xs text-muted-foreground">Updated {new Date(project.work_status_updated_at).toLocaleString("en-IN")}</span>}
+                    {project.work_status_note && <span className="w-full text-xs text-muted-foreground">{project.work_status_note}</span>}
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
         </TabsContent>
 
+        {/* Capstone Projects */}
         <TabsContent value="projects" className="space-y-6">
           <Card className="shadow-card">
             <CardHeader>
@@ -629,7 +798,7 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
                 <Input value={projectForm.live_url} onChange={(e) => setProjectForm({ ...projectForm, live_url: e.target.value })} className="mt-1" />
               </div>
               <div className="md:col-span-2">
-                <Label>Architecture & Feature Description *</Label>
+                <Label>Architecture &amp; Feature Description *</Label>
                 <Textarea value={projectForm.description} onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })} rows={3} className="mt-1" />
               </div>
               <div className="md:col-span-2 flex justify-end">
@@ -664,29 +833,38 @@ const SoftwareInternDashboard = ({ defaultTab = "overview" }: { defaultTab?: str
           </div>
         </TabsContent>
 
-        {/* HR Assigned Projects */}
+        {/* HR Assigned Projects (Automatic Realtime Sync + Full Detail & Submission Workflow) */}
         <TabsContent value="hr-assigned-projects">
           <HrAssignedProjectsPanel
             userId={user?.id || ""}
-            internCode={internship?.intern_code ?? null}
+            userName={profile?.full_name || user?.email || "Software Intern"}
+            internCode={internCode}
           />
         </TabsContent>
 
-        {/* Documents */}
+        {/* Documents & Certificate */}
         <TabsContent value="documents">
-          <InternDocumentsPanel
-            internName={profile?.full_name || "Software Intern"}
-            internEmail={user?.email || ""}
-            internMobile={profile?.mobile}
-            internship={internship}
-            programType="software"
-            documents={documents}
-            invoices={invoices}
-            certificates={certificates}
-            allTasksCompleted={allSoftwareTasksCompleted}
-            completionCategory="internship"
-            pendingTasksSummary={`Submit all assignments (${submittedCount}/${assignments.length}) and get at least 1 project verified (${verifiedProjects} verified) to unlock.`}
-          />
+          {internship ? (
+            <InternDocumentsPanel
+              internName={profile?.full_name || "Software Intern"}
+              internEmail={user?.email || ""}
+              internMobile={profile?.mobile}
+              internship={internship}
+              programType="software"
+              documents={documents}
+              invoices={invoices}
+              certificates={certificates}
+              allTasksCompleted={allSoftwareTasksCompleted}
+              completionCategory="internship"
+              pendingTasksSummary={`Submit all assignments (${submittedCount}/${assignments.length}) and get at least 1 project verified (${verifiedProjects} verified) to unlock.`}
+            />
+          ) : (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                Enroll in the Software Internship (₹4,999) to unlock your Offer Letter, ID Card, Invoice, and Certificate.
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
       </Tabs>
     </div>
