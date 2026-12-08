@@ -7,15 +7,19 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Award, CheckCircle2, Download, FileText, IdCard, Loader2, Search, UserCheck } from "lucide-react";
+import { Award, CheckCircle2, Download, Eye, FileText, IdCard, Loader2, Search, ShieldCheck, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { exportRowsToCsv, untypedSupabase } from "@/lib/internshipDb";
+import { countUploadedProofs, fetchInternEnrollmentDocumentsByProgram } from "@/lib/internProofs";
+import { InternProofsDialog, type InternProofsViewerTarget } from "@/components/admin/InternProofsDialog";
 import { downloadCertificatePdf, downloadIdCardPdf, downloadOfferLetterPdf, downloadReportPdf } from "@/lib/pdfGenerators";
-import type { InternshipRecord, ProgramType, TrainerRecord } from "@/types/internship";
+import type { InternEnrollmentDocumentsRecord, InternshipRecord, ProgramType, TrainerRecord } from "@/types/internship";
 
 interface AdminInternRow extends InternshipRecord {
   profile_name: string;
   profile_mobile: string | null;
+  profile_qualification?: string | null;
+  enrollment_docs: InternEnrollmentDocumentsRecord | null;
 }
 
 const AdminInternshipsPage = ({ programType }: { programType: ProgramType }) => {
@@ -25,32 +29,41 @@ const AdminInternshipsPage = ({ programType }: { programType: ProgramType }) => 
   const [trainers, setTrainers] = useState<TrainerRecord[]>([]);
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [viewerTarget, setViewerTarget] = useState<InternProofsViewerTarget | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
 
   const isHr = programType === "hr";
   const pageTitle = isHr ? "HR Internship Management" : "Software Internship Management";
   const pageSubtitle = isHr
-    ? "Manage 30-day HR interns, HR Intern IDs, stipend/FTE eligibility & credentials"
-    : "Manage 6-month Software interns, Software Intern IDs, trainer assignments & completion";
+    ? "Manage HR interns, uploaded KYC proofs, HR Intern IDs, stipend/FTE eligibility & credentials"
+    : "Manage Software interns, uploaded KYC proofs, Software Intern IDs, trainer assignments & completion";
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ data: interns }, { data: profiles }, { data: trainerRows }] = await Promise.all([
+      const [{ data: interns }, { data: profiles }, { data: trainerRows }, docRows] = await Promise.all([
         untypedSupabase
           .from("internships")
           .select("*, trainer:trainers(*)")
           .eq("program_type", programType)
           .order("created_at", { ascending: false }),
-        supabase.from("profiles").select("user_id, full_name, mobile"),
+        supabase.from("profiles").select("user_id, full_name, mobile, qualification"),
         untypedSupabase.from("trainers").select("*").eq("is_active", true).order("full_name"),
+        fetchInternEnrollmentDocumentsByProgram(programType),
       ]);
 
       const merged = ((interns || []) as InternshipRecord[]).map((intern) => {
         const p = profiles?.find((pr) => pr.user_id === intern.user_id);
+        const docs =
+          docRows.find((d) => d.internship_id === intern.id) ||
+          docRows.find((d) => d.user_id === intern.user_id) ||
+          null;
         return {
           ...intern,
-          profile_name: p?.full_name || "Intern",
-          profile_mobile: p?.mobile || null,
+          profile_name: docs?.full_name || p?.full_name || "Intern",
+          profile_mobile: docs?.mobile || p?.mobile || null,
+          profile_qualification: docs?.qualification || p?.qualification || null,
+          enrollment_docs: docs,
         };
       });
       setRows(merged);
@@ -229,6 +242,7 @@ const AdminInternshipsPage = ({ programType }: { programType: ProgramType }) => 
                   <TableRow>
                     <TableHead>Intern ID</TableHead>
                     <TableHead>Name</TableHead>
+                    <TableHead>KYC Proofs</TableHead>
                     {!isHr && <TableHead>Trainer</TableHead>}
                     <TableHead>Status</TableHead>
                     <TableHead>Stipend / FTE</TableHead>
@@ -242,6 +256,44 @@ const AdminInternshipsPage = ({ programType }: { programType: ProgramType }) => 
                       <TableCell>
                         <p className="font-medium text-sm">{row.profile_name}</p>
                         <p className="text-xs text-muted-foreground">{row.profile_mobile || "-"}</p>
+                      </TableCell>
+                      <TableCell>
+                        {(() => {
+                          const uploaded = countUploadedProofs(row.enrollment_docs);
+                          return (
+                            <div className="flex items-center gap-2">
+                              <Badge
+                                variant={uploaded === 4 ? "default" : uploaded > 0 ? "secondary" : "outline"}
+                                className={uploaded === 4 ? "bg-healthcare text-white" : ""}
+                              >
+                                <ShieldCheck className="h-3 w-3 mr-1" />
+                                {uploaded}/4
+                              </Badge>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1"
+                                onClick={() => {
+                                  setViewerTarget({
+                                    internCode: row.intern_code,
+                                    fullName: row.profile_name,
+                                    email: row.enrollment_docs?.email || null,
+                                    mobile: row.profile_mobile,
+                                    qualification: row.profile_qualification || null,
+                                    programType,
+                                    college: row.college,
+                                    city: row.city,
+                                    docs: row.enrollment_docs,
+                                  });
+                                  setViewerOpen(true);
+                                }}
+                              >
+                                <Eye className="h-3.5 w-3.5" /> View Proofs
+                              </Button>
+                            </div>
+                          );
+                        })()}
                       </TableCell>
                       {!isHr && (
                         <TableCell>
@@ -335,6 +387,12 @@ const AdminInternshipsPage = ({ programType }: { programType: ProgramType }) => 
           )}
         </CardContent>
       </Card>
+
+      <InternProofsDialog
+        open={viewerOpen}
+        onOpenChange={setViewerOpen}
+        target={viewerTarget}
+      />
     </div>
   );
 };

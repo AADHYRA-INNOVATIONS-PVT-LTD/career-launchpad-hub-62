@@ -20,16 +20,25 @@ import {
   Code2,
   CreditCard,
   Download,
+  FileCheck2,
   GraduationCap,
   IdCard,
   Loader2,
   Lock,
   ShieldAlert,
   ShieldCheck,
+  Upload,
   UserCheck,
 } from "lucide-react";
-import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type InternshipRecord, type ProgramType } from "@/types/internship";
+import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type InternEnrollmentDocumentsRecord, type InternProofKey, type InternshipRecord, type ProgramType } from "@/types/internship";
 import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram, loadRazorpayCheckoutScript } from "@/lib/internshipDb";
+import {
+  INTERN_PROOF_FIELDS,
+  fetchUserInternEnrollmentDocuments,
+  linkInternEnrollmentDocumentsToInternship,
+  saveInternEnrollmentDocuments,
+  validateInternProofFile,
+} from "@/lib/internProofs";
 import { downloadIdCardPdf, downloadInvoicePdf, downloadOfferLetterPdf } from "@/lib/pdfGenerators";
 import { OfferLetterPreview } from "@/components/internship/OfferLetterPreview";
 import type { OfferLetterParams } from "@/lib/offerLetterTemplate";
@@ -74,6 +83,10 @@ const InternshipEnrollPage = () => {
   const [activatedInternship, setActivatedInternship] = useState<InternshipRecord | null>(null);
   const [paymentRef, setPaymentRef] = useState<string>("");
   const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [proofFiles, setProofFiles] = useState<Partial<Record<InternProofKey, File | null>>>({});
+  const [existingProofRecord, setExistingProofRecord] = useState<InternEnrollmentDocumentsRecord | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [uploadingProofs, setUploadingProofs] = useState(false);
 
   const [form, setForm] = useState(() => {
     try {
@@ -139,13 +152,31 @@ const InternshipEnrollPage = () => {
   useEffect(() => {
     if (!user) {
       setAlreadyEnrolled(null);
+      setExistingProofRecord(null);
       return;
     }
     (async () => {
-      const existing = await fetchUserInternshipByProgram(user.id, selectedProgram);
+      const [existing, docsList] = await Promise.all([
+        fetchUserInternshipByProgram(user.id, selectedProgram),
+        fetchUserInternEnrollmentDocuments(user.id, selectedProgram),
+      ]);
       setAlreadyEnrolled(existing);
+      setExistingProofRecord(docsList[0] || null);
     })();
   }, [user, selectedProgram]);
+
+  useEffect(() => {
+    const selectedPhoto = proofFiles.passport_photo;
+    if (!selectedPhoto) {
+      setPhotoPreviewUrl(null);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(selectedPhoto);
+    setPhotoPreviewUrl(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [proofFiles.passport_photo]);
 
   const spec = INTERNSHIP_CATALOG[selectedProgram];
   const displayFee = dbPrices[selectedProgram];
@@ -203,6 +234,51 @@ const InternshipEnrollPage = () => {
     return { startDate, endDate, internCode };
   };
 
+  const getMissingProofLabels = () =>
+    INTERN_PROOF_FIELDS.filter(
+      (field) => !proofFiles[field.key] && !existingProofRecord?.[field.pathColumn],
+    ).map((field) => field.label);
+
+  const handleProofFileChange = (docKey: InternProofKey, file: File | null) => {
+    if (!file) {
+      setProofFiles((prev) => ({ ...prev, [docKey]: null }));
+      return;
+    }
+    const validationError = validateInternProofFile(docKey, file);
+    if (validationError) {
+      toast({
+        title: "Invalid document file",
+        description: validationError,
+        variant: "destructive",
+      });
+      return;
+    }
+    setProofFiles((prev) => ({ ...prev, [docKey]: file }));
+  };
+
+  const persistUploadedProofsForUser = async (targetUserId: string) => {
+    const savedRecord = await saveInternEnrollmentDocuments({
+      userId: targetUserId,
+      programType: selectedProgram,
+      details: {
+        fullName: form.full_name,
+        email: form.email || user?.email || "",
+        mobile: form.mobile,
+        qualification: form.qualification,
+        college: form.college,
+        city: form.city,
+        bloodGroup: form.blood_group,
+        address: form.address,
+        courseSpecialization: selectedProgram === "software" ? selectedCourse : null,
+      },
+      files: proofFiles,
+      existingRecord: existingProofRecord,
+    });
+    setExistingProofRecord(savedRecord);
+    setProofFiles({});
+    return savedRecord;
+  };
+
   const handleContinueFromStep1 = () => {
     setStep(2);
   };
@@ -212,6 +288,15 @@ const InternshipEnrollPage = () => {
       toast({
         title: "Incomplete registration",
         description: "Please fill in full name, email address, mobile number, qualification, and college/institution.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const missingProofs = getMissingProofLabels();
+    if (missingProofs.length > 0) {
+      toast({
+        title: "Required verification proofs missing",
+        description: `Please upload: ${missingProofs.join(", ")}.`,
         variant: "destructive",
       });
       return;
@@ -228,14 +313,29 @@ const InternshipEnrollPage = () => {
     persistEnrollmentDraft();
 
     if (user) {
-      await supabase
-        .from("profiles")
-        .update({
-          full_name: form.full_name.trim(),
-          mobile: form.mobile.trim(),
-          qualification: form.qualification.trim(),
-        })
-        .eq("user_id", user.id);
+      setUploadingProofs(true);
+      try {
+        await supabase
+          .from("profiles")
+          .update({
+            full_name: form.full_name.trim(),
+            mobile: form.mobile.trim(),
+            qualification: form.qualification.trim(),
+          })
+          .eq("user_id", user.id);
+
+        await persistUploadedProofsForUser(user.id);
+      } catch (err) {
+        toast({
+          title: "Document upload failed",
+          description: err instanceof Error ? err.message : "Could not upload verification documents. Please try again.",
+          variant: "destructive",
+        });
+        setUploadingProofs(false);
+        return;
+      } finally {
+        setUploadingProofs(false);
+      }
     }
     setStep(3);
   };
@@ -313,6 +413,22 @@ const InternshipEnrollPage = () => {
 
     setSubmitting(true);
     try {
+      const missingProofs = getMissingProofLabels();
+      if (missingProofs.length > 0) {
+        toast({
+          title: "Verification documents needed",
+          description: `Please attach ${missingProofs.join(", ")} in Step 2 before paying.`,
+          variant: "destructive",
+        });
+        setStep(2);
+        setSubmitting(false);
+        return;
+      }
+
+      if (activeUser && (Object.values(proofFiles).some(Boolean) || !existingProofRecord)) {
+        await persistUploadedProofsForUser(activeUser.id);
+      }
+
       const sdkLoaded = await loadRazorpayCheckoutScript();
       if (!sdkLoaded) {
         throw new Error("Could not load Razorpay Checkout SDK. Check your internet connection.");
@@ -425,6 +541,10 @@ const InternshipEnrollPage = () => {
                     start_date: startDate.toISOString().slice(0, 10),
                     end_date: endDate.toISOString().slice(0, 10),
                     duration_months: selectedProgram === "hr" ? hrDurationMonths : null,
+                    college: form.college.trim() || null,
+                    city: form.city.trim() || null,
+                    blood_group: form.blood_group.trim() || null,
+                    address: form.address.trim() || null,
                   })
                   .select("*")
                   .single();
@@ -438,6 +558,10 @@ const InternshipEnrollPage = () => {
                   };
                 }
               }
+            }
+
+            if (activated?.id) {
+              await linkInternEnrollmentDocumentsToInternship(activeUser.id, selectedProgram, activated.id);
             }
 
             await refreshProfile();
@@ -715,6 +839,75 @@ const InternshipEnrollPage = () => {
                 </div>
               </div>
 
+              <div className="rounded-xl border bg-muted/20 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold flex items-center gap-2">
+                      <Upload className="h-4 w-4 text-primary" />
+                      Identity &amp; Verification Documents *
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Required for both HR &amp; Software internships. Uploaded proofs are visible in the Admin Dashboard for verification.
+                    </p>
+                  </div>
+                  <Badge variant="outline">
+                    {INTERN_PROOF_FIELDS.filter((f) => Boolean(proofFiles[f.key] || existingProofRecord?.[f.pathColumn])).length}
+                    /{INTERN_PROOF_FIELDS.length} Ready
+                  </Badge>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  {INTERN_PROOF_FIELDS.map((field) => {
+                    const selectedFile = proofFiles[field.key];
+                    const existingName = existingProofRecord?.[field.nameColumn] ?? null;
+                    const existingPath = existingProofRecord?.[field.pathColumn] ?? null;
+                    const isUploaded = Boolean(selectedFile || existingPath);
+
+                    return (
+                      <div key={field.key} className="rounded-lg border bg-background p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor={`proof-${field.key}`} className="text-xs font-semibold">
+                            {field.label} *
+                          </Label>
+                          {isUploaded && (
+                            <Badge variant="secondary" className="gap-1 text-[11px]">
+                              <FileCheck2 className="h-3 w-3 text-healthcare" />
+                              {selectedFile ? "Selected" : "Uploaded"}
+                            </Badge>
+                          )}
+                        </div>
+                        <Input
+                          id={`proof-${field.key}`}
+                          type="file"
+                          accept={field.accept}
+                          onChange={(e) => handleProofFileChange(field.key, e.target.files?.[0] || null)}
+                          className="cursor-pointer text-xs file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-primary"
+                        />
+                        {field.key === "passport_photo" && photoPreviewUrl && (
+                          <div className="flex items-center gap-3 pt-1">
+                            <img
+                              src={photoPreviewUrl}
+                              alt="Passport preview"
+                              className="h-12 w-10 rounded border object-cover"
+                            />
+                            <span className="text-[11px] text-muted-foreground truncate">
+                              {selectedFile?.name}
+                            </span>
+                          </div>
+                        )}
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {selectedFile
+                            ? `${selectedFile.name} (${Math.max(1, Math.round(selectedFile.size / 1024))} KB)`
+                            : existingName
+                              ? `Saved proof: ${existingName} (choose a file to replace)`
+                              : field.helperText}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-4 space-y-3">
                 <div className="flex items-start gap-2.5 text-sm">
                   <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
@@ -738,8 +931,11 @@ const InternshipEnrollPage = () => {
               </div>
 
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => setStep(1)} className="flex-1">Back</Button>
-                <Button onClick={handleContinueFromStep2} className="flex-1">Proceed to Razorpay Checkout</Button>
+                <Button variant="outline" onClick={() => setStep(1)} className="flex-1" disabled={uploadingProofs}>Back</Button>
+                <Button onClick={handleContinueFromStep2} className="flex-1 gap-2" disabled={uploadingProofs}>
+                  {uploadingProofs && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {uploadingProofs ? "Uploading Verification Proofs..." : "Proceed to Razorpay Checkout"}
+                </Button>
               </div>
             </CardContent>
           </Card>

@@ -457,3 +457,31 @@ export interface HrStudentProject {
   created_at: string;
   updated_at: string;
 }
+
+export type InternProofKey = "aadhaar_proof" | "resume" | "passport_photo" | "pan_card";
+
+export interface InternEnrollmentDocumentsRecord {
+  id: string;
+  user_id: string;
+  internship_id: string | null;
+  program_type: ProgramType;
+  full_name: string | null;
+  email: string | null;
+  mobile: string | null;
+  qualification: string | null;
+  college: string | null;
+  city: string | null;
+  blood_group: string | null;
+  address: string | null;
+  course_specialization: string | null;
+  aadhaar_proof_path: string | null;
+  aadhaar_proof_name: string | null;
+  resume_path: string | null;
+  resume_name: string | null;
+  passport_photo_path: string | null;
+  passport_photo_name: string | null;
+  pan_card_path: string | null;
+  pan_card_name: string | null;
+  submitted_at: string;
+  updated_at: string;
+}

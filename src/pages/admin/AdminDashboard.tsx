@@ -3,6 +3,9 @@ import { Link } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { untypedSupabase } from "@/lib/internshipDb";
+import { countUploadedProofs, fetchInternEnrollmentDocumentsByProgram } from "@/lib/internProofs";
+import { InternProofsDialog, type InternProofsViewerTarget } from "@/components/admin/InternProofsDialog";
+import type { InternEnrollmentDocumentsRecord, InternshipRecord } from "@/types/internship";
 import {
   Users,
   BookOpen,
@@ -13,6 +16,8 @@ import {
   UserCheck,
   Code2,
   ArrowRight,
+  Eye,
+  ShieldCheck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,12 +58,33 @@ const AdminDashboard = () => {
     pendingCandidates: 0,
   });
   const [applications, setApplications] = useState<ApplicationRow[]>([]);
+  const [enrollmentDocs, setEnrollmentDocs] = useState<InternEnrollmentDocumentsRecord[]>([]);
+  const [internCodeByUserProgram, setInternCodeByUserProgram] = useState<Record<string, string>>({});
+  const [proofTrackFilter, setProofTrackFilter] = useState<"all" | "hr" | "software">("all");
+  const [viewerTarget, setViewerTarget] = useState<InternProofsViewerTarget | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     void fetchStats();
     void fetchApplications();
+    void fetchEnrollmentProofs();
   }, []);
+
+  const fetchEnrollmentProofs = async () => {
+    const [docs, { data: internships }] = await Promise.all([
+      fetchInternEnrollmentDocumentsByProgram(),
+      untypedSupabase.from("internships").select("user_id, program_type, intern_code"),
+    ]);
+    setEnrollmentDocs(docs);
+    const codeMap: Record<string, string> = {};
+    for (const row of (internships || []) as Pick<InternshipRecord, "user_id" | "program_type" | "intern_code">[]) {
+      if (row.user_id && row.program_type && row.intern_code) {
+        codeMap[`${row.user_id}:${row.program_type}`] = row.intern_code;
+      }
+    }
+    setInternCodeByUserProgram(codeMap);
+  };
 
   const fetchStats = async () => {
     try {
@@ -181,6 +207,113 @@ const AdminDashboard = () => {
 
       <Card className="shadow-card">
         <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-primary" />
+              Uploaded Intern Enrollment Proofs ({enrollmentDocs.filter((d) => proofTrackFilter === "all" || d.program_type === proofTrackFilter).length})
+            </CardTitle>
+            <div className="flex gap-1.5">
+              {(["all", "hr", "software"] as const).map((track) => (
+                <Button
+                  key={track}
+                  type="button"
+                  size="sm"
+                  variant={proofTrackFilter === track ? "default" : "outline"}
+                  onClick={() => setProofTrackFilter(track)}
+                >
+                  {track === "all" ? "All Tracks" : track === "hr" ? "HR" : "Software"}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {(() => {
+            const visibleProofs = enrollmentDocs.filter(
+              (d) => proofTrackFilter === "all" || d.program_type === proofTrackFilter,
+            );
+            if (visibleProofs.length === 0) {
+              return (
+                <p className="text-muted-foreground text-sm">
+                  No {proofTrackFilter === "all" ? "intern" : proofTrackFilter.toUpperCase()} enrollment proofs uploaded yet.
+                </p>
+              );
+            }
+            return (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th className="py-2 pr-4 font-medium">Intern</th>
+                      <th className="py-2 pr-4 font-medium">Track &amp; ID</th>
+                      <th className="py-2 pr-4 font-medium">Proofs Uploaded</th>
+                      <th className="py-2 pr-4 font-medium">Updated</th>
+                      <th className="py-2 font-medium text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleProofs.map((doc) => {
+                      const internCode = internCodeByUserProgram[`${doc.user_id}:${doc.program_type}`] || null;
+                      const count = countUploadedProofs(doc);
+                      return (
+                        <tr key={doc.id} className="border-b last:border-0">
+                          <td className="py-2.5 pr-4">
+                            <div className="font-medium">{doc.full_name || "Intern"}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {doc.email || "-"} · {doc.mobile || "-"}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <Badge variant="secondary" className="uppercase mr-2">{doc.program_type}</Badge>
+                            <span className="font-mono text-xs">{internCode || "Pending"}</span>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <Badge className={count === 4 ? "bg-healthcare text-white" : ""} variant={count === 4 ? "default" : "outline"}>
+                              {count}/4 (Aadhaar, Resume, Photo, PAN)
+                            </Badge>
+                          </td>
+                          <td className="py-2.5 pr-4 text-xs text-muted-foreground">
+                            {new Date(doc.updated_at).toLocaleString("en-IN")}
+                          </td>
+                          <td className="py-2.5 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="gap-1.5"
+                              onClick={() => {
+                                setViewerTarget({
+                                  internCode,
+                                  fullName: doc.full_name || "Intern",
+                                  email: doc.email,
+                                  mobile: doc.mobile,
+                                  qualification: doc.qualification,
+                                  programType: doc.program_type,
+                                  college: doc.college,
+                                  city: doc.city,
+                                  bloodGroup: doc.blood_group,
+                                  address: doc.address,
+                                  docs: doc,
+                                });
+                                setViewerOpen(true);
+                              }}
+                            >
+                              <Eye className="h-3.5 w-3.5" /> View Proofs
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-card">
+        <CardHeader>
           <CardTitle>Recent Apply Now Submissions</CardTitle>
         </CardHeader>
         <CardContent>
@@ -219,6 +352,12 @@ const AdminDashboard = () => {
           )}
         </CardContent>
       </Card>
+
+      <InternProofsDialog
+        open={viewerOpen}
+        onOpenChange={setViewerOpen}
+        target={viewerTarget}
+      />
     </div>
   );
 };

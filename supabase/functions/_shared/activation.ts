@@ -272,6 +272,14 @@ export async function activateVerifiedOrder(
       internshipRecord = newIntern;
     }
 
+    if (internshipRecord?.id) {
+      await admin
+        .from("intern_enrollment_documents")
+        .update({ internship_id: String(internshipRecord.id), updated_at: new Date().toISOString() })
+        .eq("user_id", payment.user_id)
+        .eq("program_type", programType);
+    }
+
     // Assign role (preserve admin if already admin)
     const targetRole = programType === "hr" ? "hr_intern" : "software_intern";
     await admin
