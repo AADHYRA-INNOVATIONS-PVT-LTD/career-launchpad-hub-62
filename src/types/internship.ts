@@ -295,6 +295,267 @@ export interface AuditLogRecord {
   created_at: string;
 }
 
+export type SoftwareTaskNumber = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type SoftwareTaskDifficulty = "Beginner" | "Intermediate" | "Advanced" | "Expert";
+
+export type SoftwareTaskAssignmentStatus =
+  | "locked"
+  | "assigned"
+  | "in_progress"
+  | "submitted"
+  | "revision_requested"
+  | "completed";
+
+export type SoftwareTaskSubmissionStatus =
+  | "submitted"
+  | "under_review"
+  | "approved"
+  | "revision_requested";
+
+export type SoftwareTaskEvaluationDecision = "approved" | "revision_requested";
+
+export interface SoftwareTaskSupportingFile {
+  name: string;
+  path: string;
+  size: number;
+  mime_type: string;
+  uploaded_at?: string;
+}
+
+export interface SoftwareProgrammingChallenge {
+  id: string;
+  number: number;
+  title: string;
+  tier: "Beginner" | "Intermediate" | "Advanced";
+  problem_statement: string;
+  input_spec: string;
+  output_spec: string;
+  constraints: string[];
+  sample_cases: { input: string; output: string; explanation: string }[];
+  expected_time_complexity: string;
+  expected_space_complexity: string;
+  evaluation_focus: string;
+  supported_languages: string[];
+}
+
+export interface SoftwareDebuggingExercise {
+  id: string;
+  number: number;
+  title: string;
+  bug_category: "Syntax Error" | "Runtime Error" | "Logical Error" | "Incorrect Output" | "Performance Issue";
+  language: string;
+  symptom: string;
+  buggy_code: string;
+  sample_input: string;
+  expected_behavior: string;
+  required_report_sections: string[];
+}
+
+export interface SoftwareApiDbAssessment {
+  sample_tables: {
+    table_name: string;
+    columns: string[];
+    sample_rows: string[][];
+  }[];
+  api_scenarios: {
+    id: string;
+    method: "GET" | "POST" | "PUT" | "DELETE";
+    endpoint: string;
+    request_payload?: string;
+    observed_status: number;
+    observed_response: string;
+    expected_status: number;
+    expected_behavior: string;
+    investigation_prompt: string;
+  }[];
+  sql_tasks: {
+    id: string;
+    title: string;
+    topic: string;
+    prompt: string;
+    expected_columns: string[];
+    expected_sample_output: string;
+  }[];
+}
+
+export interface SoftwareCodeReviewAssessment {
+  codebase_title: string;
+  stack: string;
+  review_focus_areas: string[];
+  source_files: {
+    filename: string;
+    language: string;
+    code: string;
+  }[];
+  required_report_sections: string[];
+}
+
+export interface SoftwareProjectStageAssessment {
+  stage_type: "mini_project" | "industry_project";
+  suggested_duration: string;
+  project_domains: {
+    name: string;
+    summary: string;
+    key_modules: string[];
+  }[];
+  milestone_plan: string[];
+}
+
+export interface SoftwareTaskAssessmentPayload {
+  stage_label: string;
+  is_project_stage: boolean;
+  supported_languages?: string[];
+  challenges?: SoftwareProgrammingChallenge[];
+  debugging_exercises?: SoftwareDebuggingExercise[];
+  api_db_assessment?: SoftwareApiDbAssessment;
+  code_review?: SoftwareCodeReviewAssessment;
+  project_stage?: SoftwareProjectStageAssessment;
+}
+
+export interface SoftwareTaskRubricItem {
+  criterion: string;
+  max_marks: number;
+  focus: string;
+}
+
+export interface SoftwareTaskAdminMaterial {
+  id?: string;
+  task_number: SoftwareTaskNumber;
+  stage_title: string;
+  model_answers: { title: string; summary: string; details: string[] }[];
+  reference_implementations: { title: string; language: string; code: string }[];
+  hidden_test_cases: { target: string; input: string; expected_output: string; edge_case_reason: string }[];
+  scoring_guidelines: string[];
+  interview_followup_questions: string[];
+  plagiarism_red_flags: string[];
+}
+
+export interface SoftwareTask {
+  id: string;
+  task_number: SoftwareTaskNumber;
+  slug: string;
+  title: string;
+  difficulty: SoftwareTaskDifficulty;
+  introduction?: string;
+  description: string;
+  problem_statement: string;
+  objectives: string[];
+  functional_requirements: string[];
+  technical_requirements: string[];
+  technologies: string[];
+  instructions: string[];
+  expected_deliverables: string[];
+  expected_output: string;
+  submission_guidelines: string[];
+  deadline_note?: string;
+  common_mistakes?: string[];
+  plagiarism_guidelines?: string[];
+  rubric_breakdown?: SoftwareTaskRubricItem[];
+  assessment_payload?: SoftwareTaskAssessmentPayload | null;
+  default_duration_days: number;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SoftwareTaskAssignment {
+  id: string;
+  internship_id: string;
+  user_id: string;
+  task_id: string;
+  task_number: SoftwareTaskNumber;
+  deadline: string | null;
+  status: SoftwareTaskAssignmentStatus;
+  assigned_by: string | null;
+  assigned_at: string;
+  completed_at: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SoftwareTaskSubmission {
+  id: string;
+  assignment_id: string;
+  internship_id: string;
+  user_id: string;
+  task_id: string;
+  task_number: SoftwareTaskNumber;
+  github_repo_url: string;
+  live_deployment_url: string | null;
+  project_description: string;
+  technical_doc_url: string | null;
+  additional_comments: string | null;
+  supporting_files: SoftwareTaskSupportingFile[];
+  status: SoftwareTaskSubmissionStatus;
+  submitted_at: string;
+  updated_at: string;
+}
+
+export interface SoftwareTaskEvaluation {
+  id: string;
+  submission_id: string;
+  assignment_id: string;
+  internship_id: string;
+  user_id: string;
+  task_number: SoftwareTaskNumber;
+  functionality_score: number;
+  code_quality_score: number;
+  ui_ux_score: number;
+  problem_solving_score: number;
+  db_api_score: number;
+  documentation_score: number;
+  total_marks: number;
+  decision: SoftwareTaskEvaluationDecision;
+  technical_feedback: string;
+  is_published: boolean;
+  published_at: string | null;
+  evaluated_by: string | null;
+  evaluated_at: string;
+}
+
+export const SOFTWARE_EVALUATION_RUBRIC = [
+  { key: "functionality_score", label: "Functionality", maxMarks: 25, description: "Core requirements, edge cases & end-to-end working flow" },
+  { key: "code_quality_score", label: "Code Quality", maxMarks: 20, description: "Clean architecture, modularity, TypeScript safety & naming" },
+  { key: "ui_ux_score", label: "UI/UX", maxMarks: 15, description: "Responsive layout, accessibility, visual polish & states" },
+  { key: "problem_solving_score", label: "Problem Solving", maxMarks: 15, description: "Validation logic, state management & algorithm clarity" },
+  { key: "db_api_score", label: "Database / API Integration", maxMarks: 15, description: "Normalized schema, RLS/auth security & clean API mutations" },
+  { key: "documentation_score", label: "Documentation", maxMarks: 10, description: "README, setup steps, architecture & technical notes" },
+] as const;
+
+export type HrAssignedProjectStatus =
+  | "assigned"
+  | "in_progress"
+  | "submitted"
+  | "revision_requested"
+  | "approved";
+
+export interface HrAssignedProject {
+  id: string;
+  intern_code: string;
+  internship_id: string | null;
+  software_intern_id: string | null;
+  assigned_by_hr_id: string | null;
+  hr_reference_code: string | null;
+  assigned_by_name: string | null;
+  project_title: string;
+  project_description: string;
+  requirements: string[];
+  technologies: string[];
+  resource_url: string | null;
+  deadline: string;
+  status: HrAssignedProjectStatus;
+  submission_github_url: string | null;
+  submission_live_url: string | null;
+  submission_doc_url: string | null;
+  submission_notes: string | null;
+  supporting_files: SoftwareTaskSupportingFile[];
+  submitted_at: string | null;
+  hr_feedback: string | null;
+  reviewed_at: string | null;
+  assigned_at: string;
+}
+
 export interface ProgramCatalogSpec {
   code: ProgramType;
   planCode: string;
@@ -457,7 +718,6 @@ export interface HrStudentProject {
   created_at: string;
   updated_at: string;
 }
-
 export type InternProofKey = "aadhaar_proof" | "resume" | "passport_photo" | "pan_card";
 
 export interface InternEnrollmentDocumentsRecord {

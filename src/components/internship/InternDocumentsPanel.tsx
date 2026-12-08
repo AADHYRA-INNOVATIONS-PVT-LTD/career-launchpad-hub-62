@@ -166,7 +166,7 @@ export const InternDocumentsPanel = ({
           <div className="text-xs text-muted-foreground space-y-1">
             <p className="font-medium text-foreground">{latestInvoice?.invoice_number || `INV-${internCode}`}</p>
             <p>
-              Amount: ₹{(latestInvoice?.total_inr ?? (programType === "hr" ? 299 : 4999)).toLocaleString("en-IN")}
+              Amount: ₹{(latestInvoice?.total_inr ?? (programType === "hr" ? 299 : 1)).toLocaleString("en-IN")}
             </p>
           </div>
           <Button
@@ -181,7 +181,7 @@ export const InternDocumentsPanel = ({
                 internMobile: internMobile || undefined,
                 internCode,
                 programTitle,
-                amountInr: latestInvoice?.total_inr ?? (programType === "hr" ? 299 : 4999),
+                amountInr: latestInvoice?.total_inr ?? (programType === "hr" ? 299 : 1),
                 razorpayPaymentId: latestInvoice?.billing_details?.razorpay_payment_id || null,
               })
             }

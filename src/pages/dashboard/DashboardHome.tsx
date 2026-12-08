@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchUserInternships } from "@/lib/internshipDb";
+import { resolveInternTrack } from "@/lib/internTrackRouting";
 import { Loader2 } from "lucide-react";
 
 import StudentDashboard from "./StudentDashboard";
@@ -11,7 +12,7 @@ import AdminDashboard from "../admin/AdminDashboard";
 import FreelancerDashboard from "../freelancer/FreelancerDashboard";
 
 const DashboardHome = () => {
-  const { user, userRole, isAdmin } = useAuth();
+  const { user, userRole, roles, isAdmin } = useAuth();
   const [resolvedRoute, setResolvedRoute] = useState<string | null>(null);
   const [userType, setUserType] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -25,17 +26,16 @@ const DashboardHome = () => {
           return;
         }
 
-        // Route enrolled HR or Software interns directly to their isolated portal
+        const roleList = userRole && !roles.includes(userRole) ? [...roles, userRole] : roles;
         const internships = await fetchUserInternships(user.id);
-        const activeHr = internships.find((i) => i.program_type === "hr" && (i.status === "active" || i.status === "completed"));
-        const activeSw = internships.find((i) => i.program_type === "software" && (i.status === "active" || i.status === "completed"));
+        const { defaultDashboardPath } = resolveInternTrack({
+          baseRole: "student",
+          roles: roleList,
+          internships,
+        });
 
-        if (userRole === "hr_intern" || (activeHr && !activeSw)) {
-          setResolvedRoute("/dashboard/hr");
-          return;
-        }
-        if (userRole === "software_intern" || activeSw) {
-          setResolvedRoute("/dashboard/software");
+        if (defaultDashboardPath !== "/dashboard") {
+          setResolvedRoute(defaultDashboardPath);
           return;
         }
 
@@ -50,7 +50,7 @@ const DashboardHome = () => {
     };
 
     void resolveWorkspace();
-  }, [user, userRole, isAdmin]);
+  }, [user, userRole, roles, isAdmin]);
 
   if (loading) {
     return (

@@ -379,7 +379,7 @@ const Navbar = () => {
             </div>
           ) : user ? (
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <Link to="/apply" className="hidden md:block">
+              <Link to="/internships/enroll" className="hidden md:block">
                 <Button variant="accent" size="sm">
                   Apply Now
                 </Button>
@@ -701,7 +701,7 @@ const Navbar = () => {
                   </Link>
                 )}
                 <Link
-                  to="/apply"
+                  to="/internships/enroll"
                   className="mt-1"
                   onClick={() => setIsMobileMenuOpen(false)}
                 >

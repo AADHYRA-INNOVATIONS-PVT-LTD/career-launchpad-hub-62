@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -14,11 +14,33 @@ import {
   GraduationCap,
   IndianRupee,
   Building2,
-  Clock,
+  ClipboardCheck,
   ArrowRight,
   Minimize2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import { fetchHrWorkspaceData, fetchUserInternshipByProgram } from "@/lib/internshipDb";
+import { fetchCandidateSoftwareTasksWorkspace, resolveSoftwareTaskStates } from "@/lib/softwareTasksDb";
+import {
+  computeHrUnlockState,
+  DEFAULT_HR_UNLOCK_STATE,
+  getHrTaskAssistantReply,
+  getHrWelcomeAddendum,
+  getUnlockedHrQuickTopics,
+  HR_WORKSPACE_UPDATED_EVENT,
+  type ChatbotReply,
+  type HrChatbotUnlockState,
+} from "@/lib/hrChatbotGuide";
+import {
+  DEFAULT_SOFTWARE_UNLOCK_STATE,
+  getHighestUnlockedSoftwareTask,
+  getSoftwareTaskAssistantReply,
+  getSoftwareWelcomeAddendum,
+  getUnlockedSoftwareQuickTopics,
+  SOFTWARE_WORKSPACE_UPDATED_EVENT,
+  type SoftwareChatbotUnlockState,
+} from "@/lib/softwareChatbotGuide";
 
 interface Message {
   id: string;
@@ -37,8 +59,27 @@ const quickTopics = [
   { label: "Job Openings", icon: Briefcase },
 ];
 
-// Rule-based intelligent response system
-const getResponse = (query: string): { content: string; links?: { label: string; to: string }[] } => {
+// Rule-based intelligent response system (checks HR & Software task unlock gates first)
+const getResponse = (
+  query: string,
+  hrState: HrChatbotUnlockState,
+  swState: SoftwareChatbotUnlockState,
+): ChatbotReply => {
+  const isSoftwareQueryFirst =
+    /\bsoftware\b|\bsw\b|\bgithub\b|\bdeployment\b|\brubric\b|\b100\s*marks|\btask\s*0?4\b/i.test(query) ||
+    (swState.hasSoftwareInternship && !hrState.hasHrInternship && !/\bhr\b/i.test(query));
+
+  if (isSoftwareQueryFirst) {
+    const swReply = getSoftwareTaskAssistantReply(query, swState);
+    if (swReply) return swReply;
+  }
+
+  const hrReply = getHrTaskAssistantReply(query, hrState);
+  if (hrReply) return hrReply;
+
+  const swReply = getSoftwareTaskAssistantReply(query, swState);
+  if (swReply) return swReply;
+
   const q = query.toLowerCase().trim();
 
   // Placement / Hiring Process
@@ -298,16 +339,21 @@ const getResponse = (query: string): { content: string; links?: { label: string;
   };
 };
 
+const BASE_WELCOME_CONTENT =
+  "👋 Hi! I'm AADHYRA's AI Career Assistant.\n\nI can help you with placements, courses, internships, salary info, and more. What would you like to know?";
+
 const AIChatbot = () => {
+  const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [input, setInput] = useState("");
+  const [hrState, setHrState] = useState<HrChatbotUnlockState>(DEFAULT_HR_UNLOCK_STATE);
+  const [swState, setSwState] = useState<SoftwareChatbotUnlockState>(DEFAULT_SOFTWARE_UNLOCK_STATE);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
       role: "bot",
-      content:
-        "👋 Hi! I'm AADHYRA's AI Career Assistant.\n\nI can help you with placements, courses, internships, salary info, and more. What would you like to know?",
+      content: BASE_WELCOME_CONTENT,
       links: [
         { label: "View Courses", to: "/courses" },
         { label: "Browse Jobs", to: "/career" },
@@ -318,6 +364,151 @@ const AIChatbot = () => {
   const [isTyping, setIsTyping] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const refreshHrUnlockState = useCallback(async () => {
+    if (!user) {
+      setHrState(DEFAULT_HR_UNLOCK_STATE);
+      setSwState(DEFAULT_SOFTWARE_UNLOCK_STATE);
+      return;
+    }
+    try {
+      const [hrIntern, swIntern] = await Promise.all([
+        fetchUserInternshipByProgram(user.id, "hr"),
+        fetchUserInternshipByProgram(user.id, "software"),
+      ]);
+
+      if (!hrIntern) {
+        setHrState({ ...DEFAULT_HR_UNLOCK_STATE, isLoggedIn: true, hasHrInternship: false });
+      } else {
+        const data = await fetchHrWorkspaceData(user.id, hrIntern.id);
+        setHrState(
+          computeHrUnlockState({
+            isLoggedIn: true,
+            internship: hrIntern,
+            tasks: data.tasks,
+            candidates: data.candidates,
+            task3Selection: data.task3Selection,
+            projects: data.projects,
+            interviewers: data.interviewers,
+            clients: data.clients,
+          }),
+        );
+      }
+
+      if (!swIntern) {
+        setSwState({ ...DEFAULT_SOFTWARE_UNLOCK_STATE, isLoggedIn: true, hasSoftwareInternship: false });
+      } else {
+        try {
+          const swWs = await fetchCandidateSoftwareTasksWorkspace(user.id, swIntern.id);
+          const resolved = resolveSoftwareTaskStates(
+            swWs.tasks,
+            swWs.assignments,
+            swWs.submissions,
+            swWs.evaluations,
+            { unlockAllForTesting: false },
+          );
+          const taskUnlockMap: Record<1 | 2 | 3 | 4 | 5 | 6, boolean> = {
+            1: true,
+            2: false,
+            3: false,
+            4: false,
+            5: false,
+            6: false,
+          };
+          const taskCompletedMap: Record<1 | 2 | 3 | 4 | 5 | 6, boolean> = {
+            1: false,
+            2: false,
+            3: false,
+            4: false,
+            5: false,
+            6: false,
+          };
+          const submittedMap: Record<1 | 2 | 3 | 4 | 5 | 6, boolean> = {
+            1: false,
+            2: false,
+            3: false,
+            4: false,
+            5: false,
+            6: false,
+          };
+          for (const item of resolved.items) {
+            const n = item.task.task_number;
+            taskUnlockMap[n] = item.isUnlocked;
+            taskCompletedMap[n] = item.isCompleted;
+            submittedMap[n] = Boolean(item.submission);
+          }
+          setSwState({
+            isLoggedIn: true,
+            hasSoftwareInternship: true,
+            taskUnlockMap,
+            taskCompletedMap,
+            submittedMap,
+          });
+        } catch {
+          // Safe fallback: only Task 01 open, Tasks 02-06 strictly locked
+          setSwState({
+            isLoggedIn: true,
+            hasSoftwareInternship: true,
+            taskUnlockMap: { 1: true, 2: false, 3: false, 4: false, 5: false, 6: false },
+            taskCompletedMap: { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false },
+            submittedMap: { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false },
+          });
+        }
+      }
+    } catch {
+      // Keep non-disclosing fallback on transient lookup failure
+      setHrState((prev) => ({ ...prev, isLoggedIn: Boolean(user) }));
+      setSwState((prev) => ({ ...prev, isLoggedIn: Boolean(user) }));
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void refreshHrUnlockState();
+  }, [refreshHrUnlockState, isOpen]);
+
+  useEffect(() => {
+    const onWorkspaceUpdate = () => {
+      void refreshHrUnlockState();
+    };
+    window.addEventListener(HR_WORKSPACE_UPDATED_EVENT, onWorkspaceUpdate);
+    window.addEventListener(SOFTWARE_WORKSPACE_UPDATED_EVENT, onWorkspaceUpdate);
+    return () => {
+      window.removeEventListener(HR_WORKSPACE_UPDATED_EVENT, onWorkspaceUpdate);
+      window.removeEventListener(SOFTWARE_WORKSPACE_UPDATED_EVENT, onWorkspaceUpdate);
+    };
+  }, [refreshHrUnlockState]);
+
+  useEffect(() => {
+    const addendum = `${getHrWelcomeAddendum(hrState)}${getSoftwareWelcomeAddendum(swState)}`;
+    const links = hrState.hasHrInternship
+      ? [
+          { label: "Open HR Tasks", to: "/dashboard/hr-tasks" },
+          ...(swState.hasSoftwareInternship
+            ? [{ label: "Software Live Tasks", to: "/dashboard/software-tasks" }]
+            : [{ label: "View Courses", to: "/courses" }]),
+        ]
+      : swState.hasSoftwareInternship
+      ? [
+          { label: "Software Live Tasks", to: "/dashboard/software-tasks" },
+          { label: "Software Hub", to: "/dashboard/software" },
+        ]
+      : [
+          { label: "View Courses", to: "/courses" },
+          { label: "Browse Jobs", to: "/career" },
+        ];
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === "welcome"
+          ? {
+              ...m,
+              content: `${BASE_WELCOME_CONTENT}${addendum}`,
+              links,
+            }
+          : m,
+      ),
+    );
+  }, [hrState, swState]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -331,13 +522,14 @@ const AIChatbot = () => {
     }
   }, [isOpen]);
 
-  const handleSend = () => {
-    if (!input.trim()) return;
+  const submitQuery = (rawText: string) => {
+    const text = rawText.trim();
+    if (!text || isTyping) return;
 
     const userMsg: Message = {
       id: Date.now().toString(),
       role: "user",
-      content: input.trim(),
+      content: text,
       timestamp: new Date(),
     };
 
@@ -347,7 +539,7 @@ const AIChatbot = () => {
 
     // Simulate typing delay for natural feel
     setTimeout(() => {
-      const response = getResponse(userMsg.content);
+      const response = getResponse(userMsg.content, hrState, swState);
       const botMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: "bot",
@@ -360,31 +552,13 @@ const AIChatbot = () => {
     }, 600 + Math.random() * 400);
   };
 
-  const handleQuickTopic = (topic: string) => {
-    setInput(topic);
-    const userMsg: Message = {
-      id: Date.now().toString(),
-      role: "user",
-      content: topic,
-      timestamp: new Date(),
-    };
-    setMessages((prev) => [...prev, userMsg]);
-    setIsTyping(true);
+  const handleSend = () => submitQuery(input);
 
-    setTimeout(() => {
-      const response = getResponse(topic);
-      const botMsg: Message = {
-        id: (Date.now() + 1).toString(),
-        role: "bot",
-        content: response.content,
-        links: response.links,
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, botMsg]);
-      setIsTyping(false);
-      setInput("");
-    }, 600 + Math.random() * 400);
-  };
+  const handleQuickTopic = (topicQuery: string) => submitQuery(topicQuery);
+
+  const hrQuickTopics = getUnlockedHrQuickTopics(hrState);
+  const swQuickTopics = getUnlockedSoftwareQuickTopics(swState);
+  const highestSwTask = getHighestUnlockedSoftwareTask(swState);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -541,6 +715,60 @@ const AIChatbot = () => {
         </div>
         <div className="h-2" />
       </div>
+
+      {/* Unlocked HR Task Quick Guides (never shows locked tasks) */}
+      {hrQuickTopics.length > 0 && (
+        <div className="px-4 pb-2 pt-1 border-t bg-muted/20">
+          <div className="flex items-center justify-between mb-1.5">
+            <p className="text-[11px] font-medium text-primary flex items-center gap-1">
+              <ClipboardCheck className="h-3 w-3" />
+              HR Task Guide (5W1H &amp; Steps):
+            </p>
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+              {hrState.task3Unlocked ? "Tasks 1–3 Open" : hrState.task2Unlocked ? "Tasks 1–2 Open" : "Task 1 Open"}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {hrQuickTopics.map((topic) => (
+              <button
+                key={topic.label}
+                onClick={() => handleQuickTopic(topic.query)}
+                disabled={isTyping}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-primary/25 text-[11px] font-medium text-primary hover:bg-primary/10 transition-colors bg-card disabled:opacity-50"
+              >
+                {topic.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Unlocked Software Task Quick Guides (never shows locked tasks) */}
+      {swQuickTopics.length > 0 && (
+        <div className="px-4 pb-2 pt-1 border-t bg-muted/20">
+          <div className="flex items-center justify-between mb-1.5">
+            <p className="text-[11px] font-medium text-primary flex items-center gap-1">
+              <ClipboardCheck className="h-3 w-3" />
+              Software Task Guide (5W1H &amp; Steps):
+            </p>
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+              {highestSwTask === 1 ? "Task 01 Open" : `Tasks 01–0${highestSwTask} Open`}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {swQuickTopics.map((topic) => (
+              <button
+                key={topic.label}
+                onClick={() => handleQuickTopic(topic.query)}
+                disabled={isTyping}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-primary/25 text-[11px] font-medium text-primary hover:bg-primary/10 transition-colors bg-card disabled:opacity-50"
+              >
+                {topic.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Quick Topics */}
       {messages.length <= 2 && (

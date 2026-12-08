@@ -177,7 +177,7 @@ describe('Navbar', () => {
 
     // Apply Now link is present when logged in on desktop
     const applyLinks = screen.getAllByRole('link', { name: /apply now/i });
-    expect(applyLinks.some((l) => l.getAttribute('href') === '/apply')).toBe(true);
+    expect(applyLinks.some((l) => l.getAttribute('href') === '/internships/enroll')).toBe(true);
 
     // Apply Now link is also present in mobile menu when opened
     fireEvent.click(screen.getByLabelText(/toggle menu/i));

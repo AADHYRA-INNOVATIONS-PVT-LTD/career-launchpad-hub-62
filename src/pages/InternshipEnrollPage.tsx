@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import {
   Award,
@@ -78,7 +79,7 @@ const InternshipEnrollPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [authMode, setAuthMode] = useState<"signup" | "signin">("signup");
   const [accountPassword, setAccountPassword] = useState("");
-  const [dbPrices, setDbPrices] = useState<Record<ProgramType, number>>({ hr: 299, software: 4999 });
+  const [dbPrices, setDbPrices] = useState<Record<ProgramType, number>>({ hr: 299, software: 1 });
   const [alreadyEnrolled, setAlreadyEnrolled] = useState<InternshipRecord | null>(null);
   const [activatedInternship, setActivatedInternship] = useState<InternshipRecord | null>(null);
   const [paymentRef, setPaymentRef] = useState<string>("");
@@ -434,9 +435,29 @@ const InternshipEnrollPage = () => {
         throw new Error("Could not load Razorpay Checkout SDK. Check your internet connection.");
       }
 
+      const extractFnError = async (payload: unknown, err: unknown, fallback: string) => {
+        const payloadObj = payload as { error?: string } | null;
+        if (payloadObj?.error) return payloadObj.error;
+        const ctx = (err as { context?: Response } | null)?.context;
+        if (ctx && typeof ctx.json === "function") {
+          try {
+            const parsed = (await ctx.json()) as { error?: string };
+            if (parsed?.error) return parsed.error;
+          } catch {
+            // Ignore non-JSON error body
+          }
+        }
+        return (err as { message?: string } | null)?.message || fallback;
+      };
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      const invokeHeaders = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+
       // Pass amount for compatibility with existing create-razorpay-order Edge Function
       // as well as program_code/plan_code for server-side plan validation when updated Edge Function is deployed.
       const { data: orderPayload, error: orderErr } = await supabase.functions.invoke("create-razorpay-order", {
+        headers: invokeHeaders,
         body: {
           amount: displayFee,
           program_code: selectedProgram,
@@ -449,8 +470,7 @@ const InternshipEnrollPage = () => {
 
       const resolvedOrder = orderPayload?.order ?? (orderPayload?.id ? orderPayload : null);
       if (orderErr || !resolvedOrder?.id) {
-        const msg = orderPayload?.error || orderErr?.message || "Failed to initialize payment order.";
-        throw new Error(msg);
+        throw new Error(await extractFnError(orderPayload, orderErr, "Failed to initialize payment order."));
       }
 
       const razorpayKeyId = orderPayload?.key_id || import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_mock_key";
@@ -475,7 +495,10 @@ const InternshipEnrollPage = () => {
         }) => {
           try {
             setSubmitting(true);
+            const { data: freshSession } = await supabase.auth.getSession();
+            const verifyToken = freshSession?.session?.access_token || accessToken;
             const { data: verifyData, error: verifyErr } = await supabase.functions.invoke("verify-razorpay-payment", {
+              headers: verifyToken ? { Authorization: `Bearer ${verifyToken}` } : undefined,
               body: {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
@@ -484,7 +507,7 @@ const InternshipEnrollPage = () => {
             });
 
             if (verifyErr || !verifyData?.success) {
-              throw new Error(verifyData?.error || verifyErr?.message || "Server signature verification failed.");
+              throw new Error(await extractFnError(verifyData, verifyErr, "Server signature verification failed."));
             }
 
             let activated = verifyData.internship || (await fetchUserInternshipByProgram(activeUser.id, selectedProgram));
@@ -523,7 +546,7 @@ const InternshipEnrollPage = () => {
                     user_id: activeUser.id,
                     enrollment_id: enrollmentId,
                     amount: displayFee,
-                    status: "completed",
+                    status: "success",
                     razorpay_order_id: response.razorpay_order_id,
                     razorpay_payment_id: response.razorpay_payment_id,
                   });
@@ -650,6 +673,23 @@ const InternshipEnrollPage = () => {
 
         {step === 1 && (
           <div className="space-y-6">
+            <Tabs
+              value={selectedProgram}
+              onValueChange={(value) => setSelectedProgram(value as ProgramType)}
+              className="w-full"
+            >
+              <TabsList className="grid w-full grid-cols-2 h-auto p-1 bg-muted/70">
+                <TabsTrigger value="hr" className="gap-2 py-2.5 text-sm font-semibold">
+                  <UserCheck className="h-4 w-4" />
+                  HR Internship
+                </TabsTrigger>
+                <TabsTrigger value="software" className="gap-2 py-2.5 text-sm font-semibold">
+                  <Code2 className="h-4 w-4" />
+                  Software Internship
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+
             <div className="grid md:grid-cols-2 gap-6">
               {(["hr", "software"] as ProgramType[]).map((code) => {
                 const item = INTERNSHIP_CATALOG[code];

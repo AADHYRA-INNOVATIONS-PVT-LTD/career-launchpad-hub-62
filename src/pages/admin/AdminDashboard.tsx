@@ -101,7 +101,7 @@ const AdminDashboard = () => {
       ] = await Promise.all([
         supabase.from("profiles").select("id", { count: "exact", head: true }),
         supabase.from("courses").select("id", { count: "exact", head: true }),
-        supabase.from("course_payments").select("amount").eq("status", "completed"),
+        supabase.from("course_payments").select("amount").in("status", ["success", "completed"]),
         supabase.from("certificates").select("id", { count: "exact", head: true }),
         supabase.from("interview_attempts").select("id", { count: "exact", head: true }),
         supabase.from("interview_attempts").select("id", { count: "exact", head: true }).eq("passed", true),

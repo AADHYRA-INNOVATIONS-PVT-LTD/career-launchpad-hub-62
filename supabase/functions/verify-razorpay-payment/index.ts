@@ -129,17 +129,18 @@ serve(async (req) => {
     }
 
     // -------------------------------------------------------------------------
-    // Branch 2: Project Portal Payment Verification (STP / CLP / CMP)
+    // Branch 2: Project Portal Payment Verification (College / Client / Company)
     // -------------------------------------------------------------------------
-    const admin = createServiceClient();
-
     if (typeof project_code === "string" && project_code.trim()) {
       const auth = await requireAuthenticatedUser(req);
-      if (auth.error || !auth.user) {
+      if (auth.error || !auth.user || !auth.serviceClient) {
         return jsonResponse({ success: false, error: auth.error || "Unauthorized session" }, auth.status);
       }
 
+      const admin = auth.serviceClient;
+      const authUser = auth.user;
       const normalizedCode = project_code.trim().toUpperCase();
+
       const { data: project, error: projectError } = await admin
         .from("hr_student_projects")
         .select("id, project_code, project_category, amount_inr, advance_amount_inr, balance_amount_inr, student_user_id, project_portal_user_id, project_portal_account_id, payment_status, payment_order_id, payment_order_stage, payment_reference, payment_paid_at")
@@ -159,11 +160,11 @@ serve(async (req) => {
             : "";
       const isCorrectPortalAccount = Boolean(
         expectedLoginPrefix &&
-        project.project_portal_account_id?.toUpperCase().startsWith(expectedLoginPrefix),
+          project.project_portal_account_id?.toUpperCase().startsWith(expectedLoginPrefix),
       );
       const isLinkedProjectUser =
-        (project.project_portal_user_id === auth.user.id && isCorrectPortalAccount) ||
-        (project.project_category === "college_student" && project.student_user_id === auth.user.id);
+        (project.project_portal_user_id === authUser.id && isCorrectPortalAccount) ||
+        (project.project_category === "college_student" && project.student_user_id === authUser.id);
 
       if (!isLinkedProjectUser) {
         return jsonResponse({
@@ -190,6 +191,7 @@ serve(async (req) => {
           : payment_stage === "balance"
             ? Number(project.balance_amount_inr)
             : 0;
+
       if (!expectedAmountInr) throw new Error("Invalid project payment stage");
       if (expectedAmountInr < 2) {
         throw new Error("Razorpay project payments must be at least ₹2. Ask HR to update the project fee before paying.");
@@ -197,8 +199,8 @@ serve(async (req) => {
 
       const keyId = Deno.env.get("RAZORPAY_KEY_ID")?.trim();
       if (!keyId) throw new Error("Razorpay key ID is not configured");
-
       const basicAuth = `Basic ${btoa(`${keyId}:${keySecret}`)}`;
+
       const paymentResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id)}`, {
         headers: { Authorization: basicAuth },
       });
@@ -209,6 +211,7 @@ serve(async (req) => {
       if (payment.amount !== Math.round(expectedAmountInr * 100) || payment.currency !== "INR") {
         throw new Error("Razorpay payment amount does not match the requested project payment");
       }
+
       if (payment.status === "authorized") {
         const captureResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id)}/capture`, {
           method: "POST",
@@ -220,6 +223,7 @@ serve(async (req) => {
           throw new Error(payment?.error?.description || "Razorpay could not capture the project payment");
         }
       }
+
       if (payment.status !== "captured") {
         throw new Error("Razorpay has not captured this project payment yet");
       }
@@ -236,7 +240,7 @@ serve(async (req) => {
         .update(patch)
         .eq("id", project.id)
         .eq("payment_order_id", razorpay_order_id)
-        .or(`project_portal_user_id.eq.${auth.user.id},student_user_id.eq.${auth.user.id}`)
+        .or(`project_portal_user_id.eq.${authUser.id},student_user_id.eq.${authUser.id}`)
         .select("id")
         .maybeSingle();
 
@@ -251,6 +255,7 @@ serve(async (req) => {
     // -------------------------------------------------------------------------
     // Branch 3: Internship / Course Enrollment Order Activation
     // -------------------------------------------------------------------------
+    const admin = createServiceClient();
     const { data: coursePaymentRow } = await admin
       .from("course_payments")
       .select("user_id")
