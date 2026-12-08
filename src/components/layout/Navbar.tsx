@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -191,6 +191,26 @@ const Navbar = () => {
     enabled: !!user && notificationsOpen,
     retry: false,
   });
+
+  useEffect(() => {
+    if (!user || typeof supabase.channel !== 'function') return;
+    const channel = supabase
+      .channel(`user-notifications-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        () => {
+          queryClient.invalidateQueries({ queryKey: ['unread-notifications-count', user.id] });
+          queryClient.invalidateQueries({ queryKey: ['user-notifications', user.id] });
+        },
+      )
+      .subscribe();
+    return () => {
+      if (typeof supabase.removeChannel === 'function') {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [user, queryClient]);
 
   const handleMarkAllRead = async () => {
     if (!user) return;

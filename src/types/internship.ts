@@ -527,11 +527,25 @@ export type HrAssignedProjectStatus =
   | "assigned"
   | "in_progress"
   | "submitted"
+  | "under_review"
   | "revision_requested"
-  | "approved";
+  | "approved"
+  | "rejected"
+  | "overdue"
+  | "cancelled";
+
+export interface TechnicalRequirementsSpec {
+  languages?: string[];
+  frameworks?: string[];
+  databases?: string[];
+  tools?: string[];
+  apis?: string[];
+  specifications?: string;
+}
 
 export interface HrAssignedProject {
   id: string;
+  project_code?: string | null;
   intern_code: string;
   internship_id: string | null;
   software_intern_id: string | null;
@@ -539,12 +553,29 @@ export interface HrAssignedProject {
   hr_reference_code: string | null;
   assigned_by_name: string | null;
   project_title: string;
+  project_category?: string | null;
   project_description: string;
+  project_objectives?: string[];
+  problem_statement?: string | null;
   requirements: string[];
+  functional_requirements?: string[];
+  technical_requirements?: TechnicalRequirementsSpec | null;
   technologies: string[];
+  deliverables?: string[];
+  submission_instructions?: string | null;
+  additional_instructions?: string | null;
+  difficulty?: "Beginner" | "Intermediate" | "Advanced" | string | null;
+  expected_duration?: string | null;
+  expected_completion_date?: string | null;
+  reference_links?: string[];
   resource_url: string | null;
   deadline: string;
   status: HrAssignedProjectStatus;
+  is_draft?: boolean;
+  allow_resubmission?: boolean;
+  candidate_name_snapshot?: string | null;
+  candidate_email_snapshot?: string | null;
+  revision_instructions?: string | null;
   submission_github_url: string | null;
   submission_live_url: string | null;
   submission_doc_url: string | null;
@@ -554,6 +585,77 @@ export interface HrAssignedProject {
   hr_feedback: string | null;
   reviewed_at: string | null;
   assigned_at: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface HrProjectAttachment {
+  id: string;
+  assigned_project_id: string;
+  file_name: string;
+  storage_path: string;
+  file_type: string;
+  file_size: number;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface HrProjectSubmissionRecord {
+  id: string;
+  assigned_project_id: string;
+  software_intern_id: string;
+  github_url: string;
+  deployment_url: string | null;
+  project_description: string;
+  documentation_path: string | null;
+  documentation_name: string | null;
+  screenshots: SoftwareTaskSupportingFile[];
+  demonstration_video_path: string | null;
+  demonstration_video_name: string | null;
+  additional_attachments: SoftwareTaskSupportingFile[];
+  submission_notes: string | null;
+  submission_status: "draft" | "submitted" | "under_review" | "revision_requested" | "approved" | "rejected";
+  submitted_at: string | null;
+  updated_at: string;
+}
+
+export interface HrProjectReviewRecord {
+  id: string;
+  assigned_project_id: string;
+  submission_id: string | null;
+  reviewed_by: string | null;
+  reviewer_name: string | null;
+  review_status: "pending" | "under_review" | "approved" | "rejected" | "revision_requested";
+  feedback: string;
+  revision_instructions: string | null;
+  allow_resubmission: boolean;
+  reviewed_at: string;
+  created_at: string;
+}
+
+export interface HrProjectHistoryRecord {
+  id: string;
+  assigned_project_id: string;
+  changed_by: string | null;
+  changed_by_name: string | null;
+  change_type: string;
+  previous_values: Record<string, unknown>;
+  new_values: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SoftwareInternLookupResult {
+  internship_id: string;
+  user_id: string;
+  intern_code: string;
+  full_name: string;
+  email: string | null;
+  qualification: string | null;
+  batch_name: string | null;
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+  duration_months: number | null;
 }
 
 export interface ProgramCatalogSpec {

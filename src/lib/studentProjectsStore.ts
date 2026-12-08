@@ -531,7 +531,46 @@ export async function assignStudentProjectToSoftwareIntern(input: {
       p_intern_reference: internReference,
     });
   if (error) throw error;
-  if (data) return replaceLocalProject(data as HrStudentProject);
+  if (data) {
+    const savedProject = data as HrStudentProject;
+    // Bridge Task 4 assignment cleanly into hr_assigned_projects so it reflects in BOTH HR Projects & HR Assigned Projects tabs
+    try {
+      const { data: authData } = await untypedSupabase.auth.getUser();
+      const dueIso = new Date(
+        Date.now() + Math.max(1, savedProject.duration_days || 3) * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      await untypedSupabase.from("hr_assigned_projects").upsert(
+        {
+          project_code: savedProject.project_code,
+          intern_code: internReference.toUpperCase(),
+          assigned_by_hr_id: savedProject.hr_intern_id || authData.user?.id || null,
+          hr_reference_code: savedProject.hr_reference_id,
+          assigned_by_name: savedProject.hr_intern_name || "HR Coordinator",
+          project_title: savedProject.project_title,
+          project_category:
+            savedProject.project_category === "company"
+              ? "Company Project"
+              : savedProject.project_category === "individual_client"
+              ? "Client Project"
+              : "College Student Project",
+          project_description: savedProject.project_description,
+          problem_statement: savedProject.requirements || savedProject.project_description,
+          requirements: savedProject.requirements
+            ? savedProject.requirements.split(/\n|,/).map((r) => r.trim()).filter(Boolean)
+            : [],
+          expected_duration: `${savedProject.duration_days || 3} Days`,
+          deadline: dueIso,
+          expected_completion_date: dueIso,
+          is_draft: false,
+          status: "assigned",
+        },
+        { onConflict: "project_code" },
+      );
+    } catch {
+      // Non-blocking sync if hr_assigned_projects isn't initialized in an isolated test env
+    }
+    return replaceLocalProject(savedProject);
+  }
   throw new Error("Supabase did not save the Software Intern assignment.");
 }
 

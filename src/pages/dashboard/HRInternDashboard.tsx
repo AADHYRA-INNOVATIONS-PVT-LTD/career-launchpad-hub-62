@@ -61,6 +61,7 @@ import type {
   Task3Selection,
 } from "@/types/internship";
 import { InternDocumentsPanel } from "@/components/internship/InternDocumentsPanel";
+import { HrProjectAssignmentWorkspace } from "@/components/internship/HrProjectAssignmentWorkspace";
 
 interface CertLite {
   id: string;
@@ -740,6 +741,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
         <TabsList className="flex flex-wrap h-auto gap-1 bg-muted/60 p-1">
           <TabsTrigger value="tasks">Live Tasks (Sequential)</TabsTrigger>
           <TabsTrigger value="overview">Profile &amp; HR Training</TabsTrigger>
+          <TabsTrigger value="hr-sw-projects">HR Assigned Projects</TabsTrigger>
           <TabsTrigger value="documents">Offer Letter, ID Card &amp; Certificate</TabsTrigger>
         </TabsList>
 
@@ -1369,6 +1371,11 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                       <FileCheck className="h-4 w-4" /> Open HR Project Dashboard
                     </Link>
                   </Button>
+                  <Button asChild size="sm" variant="outline" className="gap-1.5">
+                    <Link to="/dashboard/hr/assigned-projects">
+                      <Briefcase className="h-4 w-4" /> Assign Project to Software Intern
+                    </Link>
+                  </Button>
                 </div>
               </div>
 
@@ -1452,6 +1459,16 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
               ))}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* HR ASSIGNED PROJECTS (TO SOFTWARE INTERNS) */}
+        <TabsContent value="hr-sw-projects">
+          <HrProjectAssignmentWorkspace
+            userId={user?.id || ""}
+            userName={hrInternName}
+            isAdmin={isAdmin}
+            hrInternship={internship}
+          />
         </TabsContent>
 
         {/* DOCUMENTS */}
