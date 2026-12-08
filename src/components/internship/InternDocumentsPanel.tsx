@@ -12,7 +12,11 @@ import {
   downloadInvoicePdf,
   downloadOfferLetterPdf,
 } from "@/lib/pdfGenerators";
-import type { CertificateCategory, CertificateParams } from "@/lib/certificateTemplate";
+import {
+  resolveInternshipCertificateUnlock,
+  type CertificateCategory,
+  type CertificateParams,
+} from "@/lib/certificateTemplate";
 import { CertificatePreview } from "@/components/internship/CertificatePreview";
 
 interface CertificateLite {
@@ -57,8 +61,20 @@ export const InternDocumentsPanel = ({
   const cert = certificates.find((c) => c.certificate_type === "internship") || certificates[0];
 
   const internCode = internship.intern_code || (programType === "hr" ? "ADH-HR-2026" : "ADH-SW-2026");
-  const programTitle = programType === "hr" ? "HR Internship Program (30 Days)" : "Software Internship Program (6 Months)";
-  const isCertificateUnlocked = Boolean(cert) || internship.status === "completed" || allTasksCompleted;
+  const resolvedDurationMonths = Math.min(
+    6,
+    Math.max(1, Number(internship.duration_months) || (programType === "hr" ? 1 : 6)),
+  );
+  const durationLabel = `${resolvedDurationMonths} ${resolvedDurationMonths === 1 ? "Month" : "Months"}`;
+  const programTitle =
+    programType === "hr"
+      ? `HR Internship Program (${durationLabel})`
+      : `Software Internship Program (${durationLabel})`;
+  const { unlocked: isCertificateUnlocked, hasOneMonthElapsed } = resolveInternshipCertificateUnlock({
+    internship,
+    hasIssuedCertificate: Boolean(cert),
+    allTasksCompleted,
+  });
 
   const certificateParams: CertificateParams = {
     certificateId: cert?.certificate_id || `ADH-CERT-${internCode}`,
@@ -97,6 +113,7 @@ export const InternDocumentsPanel = ({
                 internName,
                 internCode,
                 programType,
+                durationMonths: resolvedDurationMonths,
                 startDate: internship.start_date || new Date().toISOString().slice(0, 10),
                 endDate: internship.end_date || new Date().toISOString().slice(0, 10),
                 issuedAt: offerDoc?.issued_at || internship.created_at,
@@ -204,11 +221,16 @@ export const InternDocumentsPanel = ({
               </Badge>
             ) : isCertificateUnlocked ? (
               <Badge className="bg-healthcare/15 text-healthcare border-healthcare/30 gap-1">
-                <ShieldCheck className="h-3 w-3" /> Unlocked · All Tasks Completed
+                <ShieldCheck className="h-3 w-3" />{" "}
+                {allTasksCompleted
+                  ? "Unlocked · All Tasks Completed"
+                  : hasOneMonthElapsed
+                  ? "Unlocked · 1 Month Completed"
+                  : "Unlocked"}
               </Badge>
             ) : (
               <Badge variant="outline" className="gap-1">
-                <Lock className="h-3 w-3" /> Unlocks After All Tasks
+                <Lock className="h-3 w-3" /> Unlocks After 1 Month or All Tasks
               </Badge>
             )}
           </div>
@@ -216,12 +238,12 @@ export const InternDocumentsPanel = ({
         <CardContent className="flex flex-wrap items-center justify-between gap-4">
           <div className="text-xs text-muted-foreground space-y-1">
             <p className="font-medium text-foreground">
-              {cert?.certificate_id || (isCertificateUnlocked ? certificateParams.certificateId : "Locked Until All Tasks Completed")}
+              {cert?.certificate_id || (isCertificateUnlocked ? certificateParams.certificateId : "Locked Until 1 Month / Tasks Completed")}
             </p>
             <p>
               {isCertificateUnlocked
                 ? "QR & ID verifiable on aadhyrainnovations.in/verify"
-                : pendingTasksSummary || "Complete all assigned tasks and milestones to unlock your certificate."}
+                : pendingTasksSummary || "Unlocks automatically after 1 month duration or when all assigned tasks are completed."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

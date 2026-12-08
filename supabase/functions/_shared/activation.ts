@@ -197,10 +197,11 @@ export async function activateVerifiedOrder(
       .eq("id", payment.enrollment_id)
       .maybeSingle();
 
-    const selectedHrMonths = programType === "hr"
-      ? Math.min(6, Math.max(1, Number(payment.selected_duration_months) || 1))
-      : null;
-    const durationDays = programType === "hr" ? Number(selectedHrMonths) * 30 : 180;
+    const selectedDurationMonths = Math.min(
+      6,
+      Math.max(1, Number(payment.selected_duration_months) || (programType === "hr" ? 1 : 6)),
+    );
+    const durationDays = selectedDurationMonths * 30;
     const startDate = new Date();
 
     // Assign default trainer for software interns
@@ -240,7 +241,7 @@ export async function activateVerifiedOrder(
           trainer_id: existingIntern.trainer_id ?? defaultTrainerId,
           start_date: effectiveStartDate.toISOString().slice(0, 10),
           end_date: effectiveEndDate.toISOString().slice(0, 10),
-          duration_months: selectedHrMonths,
+          duration_months: selectedDurationMonths,
         })
         .eq("id", existingIntern.id)
         .select("*")
@@ -262,7 +263,7 @@ export async function activateVerifiedOrder(
           status: "active",
           start_date: effectiveStartDate.toISOString().slice(0, 10),
           end_date: effectiveEndDate.toISOString().slice(0, 10),
-          duration_months: selectedHrMonths,
+          duration_months: selectedDurationMonths,
           stipend_status: "performance_based",
           fte_status: "performance_based",
         })
@@ -345,9 +346,10 @@ export async function activateVerifiedOrder(
     const recipientEmail = authUserRes?.user?.email || "";
     const recipientName = profile?.full_name || "Intern";
     const resolvedInternCode = String(internshipRecord?.intern_code || internCode);
+    const durationLabel = `${selectedDurationMonths} ${selectedDurationMonths === 1 ? "Month" : "Months"}`;
     const programTitle = programType === "hr"
-      ? `HR Internship Program (${selectedHrMonths} ${selectedHrMonths === 1 ? "Month" : "Months"})`
-      : "Software Internship Program (6 Months)";
+      ? `HR Internship Program (${durationLabel})`
+      : `Software Internship Program (${durationLabel})`;
 
     // Create Invoice
     const invoiceNumber = generateCode("INV-ADH");
@@ -417,7 +419,7 @@ export async function activateVerifiedOrder(
           <p>Your payment of <strong>INR ${payment.amount}</strong> (Payment ID: ${params.razorpayPaymentId}) has been verified and your <strong>${programTitle}</strong> is now active.</p>
           <p><strong>Intern ID:</strong> ${resolvedInternCode}<br/><strong>Invoice #:</strong> ${invoiceNumber}</p>
           <p>Please log in to your dashboard to download your Offer Letter, ID Card, and Invoice. Note: Stipend and FTE conversion opportunities are strictly performance-based and merit-evaluated upon admin approval.</p>
-          <p>Regards,<br/>AADHYRA TECH VANTA PRIVATE LIMITED</p>
+          <p>Regards,<br/>AADHYRA INNOVATIONS<br/>(UNIT OF AADHYRA TECH VANTA PVT LTD)</p>
         `,
         metadata: { intern_code: resolvedInternCode, invoice_number: invoiceNumber, program_type: programType },
       });

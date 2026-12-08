@@ -42,6 +42,7 @@ interface EnrollDraft {
   blood_group?: string;
   programType?: ProgramType;
   courseName?: string;
+  durationMonths?: number;
   startDate?: string;
   endDate?: string;
   internCode?: string;
@@ -132,6 +133,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
     city: "",
     address: "",
     course_name: SOFTWARE_INTERNSHIP_COURSES[0].label,
+    duration_months: initialProgram === "hr" ? 1 : 6,
     blood_group: "",
     intern_code: "",
     batch_name: initialProgram === "hr" ? "HR-Cohort-2026" : "Batch-2026-A",
@@ -160,11 +162,20 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
           : draft.programType || "hr";
 
       setProgramType(resolvedProgram);
+      const draftMonths =
+        Number.isInteger(Number(draft.durationMonths)) &&
+        Number(draft.durationMonths) >= 1 &&
+        Number(draft.durationMonths) <= 6
+          ? Number(draft.durationMonths)
+          : resolvedProgram === "hr"
+          ? 1
+          : 6;
       const start = draft.startDate || todayIso;
-      const end = draft.endDate || addDaysIso(start, INTERNSHIP_CATALOG[resolvedProgram].durationDays);
+      const end = draft.endDate || addDaysIso(start, draftMonths * 30);
 
       setDetails((prev) => ({
         ...prev,
+        duration_months: draftMonths,
         full_name: draft.full_name || prev.full_name,
         email: draft.email || prev.email,
         mobile: draft.mobile || prev.mobile,
@@ -357,10 +368,13 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
       internCode: resolvedCode,
       college: details.college.trim(),
       city: details.city.trim(),
-      programTitle:
-        programType === "software"
-          ? `${spec.title} — ${details.course_name} (${spec.durationLabel})`
-          : `${spec.title} (${spec.durationLabel})`,
+      programTitle: (() => {
+        const months = Math.min(6, Math.max(1, Number(details.duration_months) || (programType === "hr" ? 1 : 6)));
+        const dur = `${months} ${months === 1 ? "Month" : "Months"}`;
+        return programType === "software"
+          ? `${spec.title} — ${details.course_name} (${dur})`
+          : `${spec.title} (${dur})`;
+      })(),
       amountInr: resolvedAmount,
       razorpayPaymentId: details.payment_id.trim() || null,
       paymentMode: details.payment_mode,
@@ -383,6 +397,7 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
       internCode: resolvedCode,
       programType,
       specialization: programType === "software" ? details.course_name : undefined,
+      durationMonths: Math.min(6, Math.max(1, Number(details.duration_months) || (programType === "hr" ? 1 : 6))),
       startDate: details.start_date || todayIso,
       endDate: details.valid_until || addDaysIso(details.start_date, spec.durationDays),
       issuedAt: new Date().toISOString(),
@@ -749,8 +764,9 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
                       <img src={aadhyraLogo} alt="Aadhyra Innovations logo" className="h-full w-full object-contain" />
                     </div>
                     <div className="min-w-0">
-                      <p className="font-heading font-bold text-xs tracking-wide truncate">AADHYRA INNOVATIONS PVT LTD</p>
-                      <p className="text-[9px] font-semibold tracking-widest text-amber-300">INNOVATE · INTEGRATE · ELEVATE</p>
+                      <p className="font-heading font-bold text-xs tracking-wide truncate">AADHYRA INNOVATIONS</p>
+                      <p className="text-[8.5px] font-semibold text-blue-100 truncate">(UNIT OF AADHYRA TECH VANTA PVT LTD)</p>
+                      <p className="text-[8.5px] font-semibold tracking-widest text-amber-300">INNOVATE · INTEGRATE · ELEVATE</p>
                     </div>
                   </div>
                   <span className="text-[10px] font-bold tracking-wider uppercase bg-[#EA580C] text-white px-2 py-0.5 rounded shrink-0">
@@ -830,7 +846,8 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
                       <img src={aadhyraLogo} alt="Company logo" className="h-full w-full object-contain" />
                     </div>
                     <div>
-                      <p className="font-heading font-bold text-xs">AADHYRA INNOVATIONS PVT LTD</p>
+                      <p className="font-heading font-bold text-xs">AADHYRA INNOVATIONS</p>
+                      <p className="text-[8.5px] font-semibold text-blue-100">(UNIT OF AADHYRA TECH VANTA PVT LTD)</p>
                       <p className="text-[9px] text-amber-300">Official Payment Receipt</p>
                     </div>
                   </div>
@@ -872,6 +889,9 @@ const IdCardCreatorPage = ({ embedded = false }: IdCardCreatorPageProps) => {
                     <span>Total Paid</span>
                     <span className="text-primary">₹{resolvedAmount.toLocaleString("en-IN")}</span>
                   </div>
+                  <p className="rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                    Note: Any circumstances the amount will not be refunded.
+                  </p>
                 </div>
               </div>
 

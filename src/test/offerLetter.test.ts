@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { buildIdCardPdf, buildOfferLetterPdf } from "@/lib/pdfGenerators";
+import { buildIdCardPdf, buildInvoicePdf, buildOfferLetterPdf } from "@/lib/pdfGenerators";
 import { formatOfferDate, resolveOfferLetterData } from "@/lib/offerLetterTemplate";
+
+const decodePdfText = (page: string[]) =>
+  page.join("\n").replace(/\\\(/g, "(").replace(/\\\)/g, ")");
 
 describe("Offer Letter generation", () => {
   it("formats dates to DD-MM-YYYY and resolves intern data", () => {
@@ -29,9 +32,24 @@ describe("Offer Letter generation", () => {
     expect(resolved.designation).toBe("Java Full Stack Developer Intern Trainee");
     expect(resolved.dateOfJoining).toBe("25-11-2026");
     expect(resolved.location).toBe("Bengaluru");
+    expect(resolved.companyShortName).toBe("AADHYRA INNOVATIONS");
+    expect(resolved.companyUnitLine).toBe("(UNIT OF AADHYRA TECH VANTA PVT LTD)");
+
+    const threeMonthSw = resolveOfferLetterData({
+      docNumber: "OFR-AI1001013",
+      internName: "Srinivasan.V",
+      internCode: "AI1001013",
+      programType: "software",
+      specialization: "Python Full Stack & AI",
+      durationMonths: 3,
+      startDate: "2026-11-25",
+      endDate: "2027-02-23",
+      issuedAt: "2026-11-25T00:00:00.000Z",
+    });
+    expect(threeMonthSw.duration).toBe("90 Days (3 Months)");
   });
 
-  it("generates an exact 4-page Offer Letter PDF", async () => {
+  it("generates an exact 4-page Offer Letter PDF with updated company title", async () => {
     const doc = await buildOfferLetterPdf({
       docNumber: "OFR-ADH-HR-2026-1234",
       internName: "Srinivasan.V",
@@ -47,9 +65,15 @@ describe("Offer Letter generation", () => {
     });
 
     expect(doc.getNumberOfPages()).toBe(4);
+    const page1 = decodePdfText(doc.internal.pages[1]);
+    const page4 = decodePdfText(doc.internal.pages[4]);
+    expect(page1).toContain("AADHYRA INNOVATIONS");
+    expect(page1).toContain("(UNIT OF AADHYRA TECH VANTA PVT LTD)");
+    expect(page4).toContain("AADHYRA INNOVATIONS");
+    expect(page4).toContain("(UNIT OF AADHYRA TECH VANTA PVT LTD)");
   });
 
-  it("generates an ID card PDF without duration days and with blood group", async () => {
+  it("generates an ID card PDF with updated company title and blood group", async () => {
     const doc = await buildIdCardPdf({
       docNumber: "IDC-ADH-HR-2026-1234",
       internName: "Srinivasan.V",
@@ -62,10 +86,32 @@ describe("Offer Letter generation", () => {
       bloodGroup: "O+",
     });
 
-    const pageContent = doc.internal.pages[1].join("\n");
+    const pageContent = decodePdfText(doc.internal.pages[1]);
+    expect(pageContent).toContain("AADHYRA INNOVATIONS");
+    expect(pageContent).toContain("(UNIT OF AADHYRA TECH VANTA PVT LTD)");
     expect(pageContent).toContain("HR INTERNSHIP PROGRAM");
     expect(pageContent).not.toContain("30 DAYS");
     expect(pageContent).not.toContain("6 MONTHS");
     expect(pageContent).toContain("Blood Group: O+");
+  });
+
+  it("generates a Fee Bill / Invoice PDF with updated title and non-refundable policy", async () => {
+    const doc = await buildInvoicePdf({
+      invoiceNumber: "INV-909485",
+      issuedAt: "2026-12-08T00:00:00.000Z",
+      internName: "haamid",
+      internEmail: "billadavid466p@gmail.com",
+      internMobile: "+918903430613",
+      internCode: "ADH-HR-2026-7V733U",
+      programTitle: "HR Internship Program (1 Month)",
+      amountInr: 299,
+      paymentMode: "Online / Razorpay",
+      paymentStatus: "SUCCESS",
+    });
+
+    const pageContent = decodePdfText(doc.internal.pages[1]);
+    expect(pageContent).toContain("AADHYRA INNOVATIONS");
+    expect(pageContent).toContain("(UNIT OF AADHYRA TECH VANTA PVT LTD)");
+    expect(pageContent).toContain("Any circumstances the amount will not be refunded.");
   });
 });

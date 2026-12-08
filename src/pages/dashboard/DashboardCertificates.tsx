@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { downloadCertificatePdf } from '@/lib/pdfGenerators';
 import { CertificatePreview } from '@/components/internship/CertificatePreview';
+import { fetchUserInternships } from '@/lib/internshipDb';
+import { hasCompletedOneMonthDuration } from '@/lib/certificateTemplate';
 
 interface Certificate {
   id: string;
@@ -21,6 +23,9 @@ interface Certificate {
   certificate_url: string | null;
   qr_code_url: string | null;
   course_id: string;
+  programTitle?: string;
+  startDate?: string | null;
+  endDate?: string | null;
 }
 
 const DashboardCertificates = () => {
@@ -33,9 +38,41 @@ const DashboardCertificates = () => {
 
   const fetchCertificates = async () => {
     try {
-      const { data, error } = await supabase.from('certificates').select('*').eq('user_id', user?.id).order('issue_date', { ascending: false });
+      const [{ data, error }, internships] = await Promise.all([
+        supabase.from('certificates').select('*').eq('user_id', user?.id).order('issue_date', { ascending: false }),
+        user?.id ? fetchUserInternships(user.id) : Promise.resolve([]),
+      ]);
       if (error) throw error;
-      setCertificates(data || []);
+      const existing = (data || []) as Certificate[];
+      const existingIds = new Set(existing.map((c) => c.certificate_id));
+
+      const unlockedInternCerts: Certificate[] = internships
+        .filter((intern) => (intern.status === 'active' || intern.status === 'completed') && hasCompletedOneMonthDuration(intern))
+        .map((intern) => {
+          const code = intern.intern_code || (intern.program_type === 'hr' ? 'ADH-HR-2026' : 'ADH-SW-2026');
+          return {
+            id: `intern-unlock-${intern.id}`,
+            certificate_id: `ADH-CERT-${code}`,
+            certificate_type: 'internship',
+            issue_date: intern.end_date || new Date().toISOString().slice(0, 10),
+            verified: true,
+            certificate_url: null,
+            qr_code_url: null,
+            course_id: intern.course_id || '',
+            programTitle: (() => {
+              const months = Math.min(6, Math.max(1, Number(intern.duration_months) || (intern.program_type === 'hr' ? 1 : 6)));
+              const label = `${months} ${months === 1 ? 'Month' : 'Months'}`;
+              return intern.program_type === 'hr'
+                ? `HR Internship Program (${label})`
+                : `Software Internship Program (${label})`;
+            })(),
+            startDate: intern.start_date || intern.created_at,
+            endDate: intern.end_date || new Date().toISOString().slice(0, 10),
+          };
+        })
+        .filter((virtualCert) => !existingIds.has(virtualCert.certificate_id) && !existing.some((c) => c.certificate_type === 'internship'));
+
+      setCertificates([...existing, ...unlockedInternCerts]);
     } catch (error) { console.error('Error fetching certificates:', error); }
     finally { setLoading(false); }
   };
@@ -180,9 +217,11 @@ const DashboardCertificates = () => {
                       void downloadCertificatePdf({
                         certificateId: cert.certificate_id,
                         holderName: profile?.full_name || 'Student',
-                        programTitle: getCertificateTypeName(cert.certificate_type),
+                        programTitle: cert.programTitle || getCertificateTypeName(cert.certificate_type),
                         issueDate: cert.issue_date,
                         certificateType: cert.certificate_type,
+                        startDate: cert.startDate,
+                        endDate: cert.endDate,
                       })
                     }
                   >
@@ -229,9 +268,11 @@ const DashboardCertificates = () => {
                 params={{
                   certificateId: previewCert.certificate_id,
                   holderName: profile?.full_name || 'Student Name',
-                  programTitle: getCertificateTypeName(previewCert.certificate_type),
+                  programTitle: previewCert.programTitle || getCertificateTypeName(previewCert.certificate_type),
                   issueDate: previewCert.issue_date,
                   certificateType: previewCert.certificate_type,
+                  startDate: previewCert.startDate,
+                  endDate: previewCert.endDate,
                 }}
               />
               <div className="flex justify-end">
@@ -240,9 +281,11 @@ const DashboardCertificates = () => {
                     void downloadCertificatePdf({
                       certificateId: previewCert.certificate_id,
                       holderName: profile?.full_name || 'Student Name',
-                      programTitle: getCertificateTypeName(previewCert.certificate_type),
+                      programTitle: previewCert.programTitle || getCertificateTypeName(previewCert.certificate_type),
                       issueDate: previewCert.issue_date,
                       certificateType: previewCert.certificate_type,
+                      startDate: previewCert.startDate,
+                      endDate: previewCert.endDate,
                     })
                   }
                 >

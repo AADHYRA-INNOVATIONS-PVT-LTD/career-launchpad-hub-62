@@ -580,10 +580,10 @@ export const INTERNSHIP_CATALOG: Record<ProgramType, ProgramCatalogSpec> = {
     feeInr: 299,
     durationLabel: "1–6 Months",
     durationDays: 30,
-    stipendSummary: "Performance-based stipend opportunity ₹10,000–₹15,000",
+    stipendSummary: "Performance-based stipend opportunity ₹20,000–₹25,000",
     fteSummary: "Performance-based FTE conversion opportunity",
     disclaimer:
-      "The ₹10,000–₹15,000 stipend opportunity and Full-Time Employment (FTE) conversion are performance-based and depend on verified milestone completion, evaluation, and admin approval.",
+      "The ₹20,000–₹25,000 stipend opportunity and Full-Time Employment (FTE) conversion are performance-based and depend on verified milestone completion, evaluation, and admin approval.",
     highlights: [
       "Structured HR training & onboarding orientation",
       "Recruitment fundamentals & sourcing workflows",
@@ -597,16 +597,16 @@ export const INTERNSHIP_CATALOG: Record<ProgramType, ProgramCatalogSpec> = {
     code: "software",
     planCode: "SW-6M",
     title: "Software Internship Program",
-    subtitle: "6-Month Live Online Trainer-Led Engineering Track",
+    subtitle: "1–6 Month Live Online Trainer-Led Engineering Track",
     feeInr: 4999,
-    durationLabel: "6 Months",
+    durationLabel: "1–6 Months",
     durationDays: 180,
     stipendSummary: "Performance-based stipend opportunity up to ₹20,000",
     fteSummary: "Performance-based FTE conversion opportunity",
     disclaimer:
       "Stipend (up to ₹20,000) and Full-Time Employment (FTE) conversion are strictly performance-based and awarded solely upon live attendance, assignment evaluation, verified project delivery, and admin approval.",
     highlights: [
-      "6 months live online training with industry mentors",
+      "1–6 months flexible live online training with industry mentors",
       "Trainer-led interactive sessions & meeting links",
       "Curated learning materials & code repositories",
       "Practical weekly assignments with grading & feedback",

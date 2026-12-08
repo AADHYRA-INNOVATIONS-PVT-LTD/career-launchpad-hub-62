@@ -22,6 +22,7 @@ export interface OfferLetterParams {
 export interface ResolvedOfferLetterData {
   companyLegalName: string;
   companyShortName: string;
+  companyUnitLine: string;
   companyEmail: string;
   companyPhone: string;
   internName: string;
@@ -75,13 +76,15 @@ export function resolveOfferLetterData(params: OfferLetterParams): ResolvedOffer
       ? `${params.specialization.trim()} Intern Trainee`
       : "Software Developer Intern Trainee");
 
-  const hrMonths = Math.min(6, Math.max(1, Number(params.durationMonths) || 1));
+  const resolvedMonths = Math.min(6, Math.max(1, Number(params.durationMonths) || (isHr ? 1 : 6)));
   const duration = isHr
-    ? `${hrMonths * 30} Days (${hrMonths} ${hrMonths === 1 ? "Month" : "Months"})`
+    ? `${resolvedMonths * 30} Days (${resolvedMonths} ${resolvedMonths === 1 ? "Month" : "Months"})`
+    : params.durationMonths
+    ? `${resolvedMonths * 30} Days (${resolvedMonths} ${resolvedMonths === 1 ? "Month" : "Months"})`
     : matchedCourse?.duration || "6 Months";
 
   const stipend = isHr
-    ? "Rs. 10,000 - Rs. 15,000 Performance-based stipend opportunity during the internship"
+    ? "Rs. 20,000 - Rs. 25,000 Performance-based stipend opportunity during the internship"
     : "Up To Rs. 20,000 Performance-based stipend will be provided during the internship";
 
   const resolvedAddress =
@@ -90,8 +93,9 @@ export function resolveOfferLetterData(params: OfferLetterParams): ResolvedOffer
     "Bengaluru";
 
   return {
-    companyLegalName: "AADHYRA INNOVATIONS PRIVATE LIMITED",
+    companyLegalName: "AADHYRA INNOVATIONS (Unit of Aadhyra Tech Vanta Pvt Ltd)",
     companyShortName: "AADHYRA INNOVATIONS",
+    companyUnitLine: "(UNIT OF AADHYRA TECH VANTA PVT LTD)",
     companyEmail: "aadhyrainnovations@gmail.com",
     companyPhone: "+91 8151974736",
     internName: params.internName?.trim() || "Intern",
@@ -203,7 +207,7 @@ export function getOfferLetterClausePages(data: ResolvedOfferLetterData): [Offer
     {
       kind: "bullet",
       prefix: "\u00b7",
-      text: "You agree that you will not use, attempt to use, or assist another person in using any confidential information you may acquire during your employment in a manner that may cause loss to Aadhyra Innovations.",
+      text: "You agree that you will not use, attempt to use, or assist another person in using any confidential information you may acquire during your employment in a manner that may cause loss to Aadhyra Innovations (Unit of Aadhyra Tech Vanta Pvt Ltd).",
       indent: 2,
       spaceBefore: 2.5,
     },
@@ -276,7 +280,8 @@ export function getOfferLetterClausePages(data: ResolvedOfferLetterData): [Offer
     },
     { kind: "paragraph", text: "With best wishes,", spaceBefore: 4 },
     { kind: "paragraph", text: "Yours Sincerely, For", spaceBefore: 3 },
-    { kind: "paragraph", text: data.companyShortName, spaceBefore: 3 },
+    { kind: "paragraph", text: data.companyShortName, bold: true, spaceBefore: 3 },
+    { kind: "paragraph", text: data.companyUnitLine, bold: true, spaceBefore: 1 },
     { kind: "paragraph", text: "Digitally signed by", spaceBefore: 3 },
     { kind: "paragraph", text: data.signatoryName, spaceBefore: 3 },
     { kind: "paragraph", text: data.signatoryTitle, spaceBefore: 1.5 },

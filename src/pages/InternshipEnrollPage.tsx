@@ -67,11 +67,28 @@ const InternshipEnrollPage = () => {
   const [selectedProgram, setSelectedProgram] = useState<ProgramType>(initialParam);
   const [hrDurationMonths, setHrDurationMonths] = useState(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem("aadhyra_enroll_draft") || "{}") as { durationMonths?: number };
-      const value = Number(saved.durationMonths || 1);
+      const saved = JSON.parse(sessionStorage.getItem("aadhyra_enroll_draft") || "{}") as {
+        programType?: ProgramType;
+        durationMonths?: number;
+        hrDurationMonths?: number;
+      };
+      const value = Number(saved.hrDurationMonths ?? (saved.programType === "hr" ? saved.durationMonths : 1));
       return Number.isInteger(value) && value >= 1 && value <= 6 ? value : 1;
     } catch {
       return 1;
+    }
+  });
+  const [softwareDurationMonths, setSoftwareDurationMonths] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem("aadhyra_enroll_draft") || "{}") as {
+        programType?: ProgramType;
+        durationMonths?: number;
+        softwareDurationMonths?: number;
+      };
+      const value = Number(saved.softwareDurationMonths ?? (saved.programType === "software" ? saved.durationMonths : 6));
+      return Number.isInteger(value) && value >= 1 && value <= 6 ? value : 6;
+    } catch {
+      return 6;
     }
   });
   const [selectedCourse, setSelectedCourse] = useState<string>(matchedCourse);
@@ -181,10 +198,9 @@ const InternshipEnrollPage = () => {
 
   const spec = INTERNSHIP_CATALOG[selectedProgram];
   const displayFee = dbPrices[selectedProgram];
-  const selectedDurationDays = selectedProgram === "hr" ? hrDurationMonths * 30 : spec.durationDays;
-  const selectedDurationLabel = selectedProgram === "hr"
-    ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}`
-    : spec.durationLabel;
+  const activeDurationMonths = selectedProgram === "hr" ? hrDurationMonths : softwareDurationMonths;
+  const selectedDurationDays = activeDurationMonths * 30;
+  const selectedDurationLabel = `${activeDurationMonths} ${activeDurationMonths === 1 ? "Month" : "Months"}`;
 
   const computeEndDate = (startIso: string) => {
     const base = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
@@ -220,7 +236,9 @@ const InternshipEnrollPage = () => {
           courseName: selectedProgram === "software" ? selectedCourse : undefined,
           startDate,
           endDate,
-          durationMonths: selectedProgram === "hr" ? hrDurationMonths : undefined,
+          durationMonths: activeDurationMonths,
+          hrDurationMonths,
+          softwareDurationMonths,
           internCode,
           batchName:
             activatedInternship?.batch_name ||
@@ -462,7 +480,7 @@ const InternshipEnrollPage = () => {
           amount: displayFee,
           program_code: selectedProgram,
           plan_code: spec.planCode,
-          duration_months: selectedProgram === "hr" ? hrDurationMonths : undefined,
+          duration_months: activeDurationMonths,
           college: form.college,
           city: form.city,
         },
@@ -563,7 +581,7 @@ const InternshipEnrollPage = () => {
                     status: "active",
                     start_date: startDate.toISOString().slice(0, 10),
                     end_date: endDate.toISOString().slice(0, 10),
-                    duration_months: selectedProgram === "hr" ? hrDurationMonths : null,
+                    duration_months: activeDurationMonths,
                     college: form.college.trim() || null,
                     city: form.city.trim() || null,
                     blood_group: form.blood_group.trim() || null,
@@ -646,7 +664,7 @@ const InternshipEnrollPage = () => {
           </Badge>
           <h1 className="font-heading text-3xl md:text-4xl font-bold mb-2">Internship Enrollment Portal</h1>
           <p className="text-muted-foreground">
-            Choose an HR duration from 1–6 months or a Software track with instant Offer Letter, ID Card & Dashboard access
+            Choose a 1–6 month HR or Software internship track with instant Offer Letter, ID Card & Dashboard access
           </p>
         </div>
 
@@ -706,7 +724,10 @@ const InternshipEnrollPage = () => {
                     <CardHeader>
                       <div className="flex items-center justify-between">
                         <Badge variant={selected ? "default" : "secondary"} className="gap-1">
-                          <Icon className="h-3.5 w-3.5" /> {code === "hr" ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}` : item.durationLabel}
+                          <Icon className="h-3.5 w-3.5" />{" "}
+                          {code === "hr"
+                            ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}`
+                            : `${softwareDurationMonths} ${softwareDurationMonths === 1 ? "Month" : "Months"}`}
                         </Badge>
                         <span className="text-xs font-medium text-muted-foreground">Fee shown at payment</span>
                       </div>
@@ -728,28 +749,51 @@ const InternshipEnrollPage = () => {
                       </div>
                       {code === "software" && (
                         <div
-                          className="pt-2 space-y-1.5"
+                          className="pt-2 space-y-3"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <Label className="text-xs font-semibold text-foreground">Course Specialization *</Label>
-                          <Select
-                            value={selectedCourse}
-                            onValueChange={(val) => {
-                              setSelectedCourse(val);
-                              setSelectedProgram("software");
-                            }}
-                          >
-                            <SelectTrigger className="bg-background">
-                              <SelectValue placeholder="Choose your course" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
-                                <SelectItem key={course.id} value={course.label}>
-                                  {course.label} ({course.duration})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-foreground">Course Specialization *</Label>
+                            <Select
+                              value={selectedCourse}
+                              onValueChange={(val) => {
+                                setSelectedCourse(val);
+                                setSelectedProgram("software");
+                              }}
+                            >
+                              <SelectTrigger className="bg-background">
+                                <SelectValue placeholder="Choose your course" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                                  <SelectItem key={course.id} value={course.label}>
+                                    {course.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-foreground">Software Internship Duration (1–6 Months) *</Label>
+                            <Select
+                              value={String(softwareDurationMonths)}
+                              onValueChange={(value) => {
+                                setSoftwareDurationMonths(Number(value));
+                                setSelectedProgram("software");
+                              }}
+                            >
+                              <SelectTrigger className="bg-background">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {[1, 2, 3, 4, 5, 6].map((months) => (
+                                  <SelectItem key={months} value={String(months)}>
+                                    {months} {months === 1 ? "Month" : "Months"} · {months * 30} days
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
                         </div>
                       )}
                     </CardContent>
@@ -758,24 +802,37 @@ const InternshipEnrollPage = () => {
               })}
             </div>
 
-            {selectedProgram === "hr" && (
-              <Card className="border-primary/20 bg-primary/5">
-                <CardContent className="grid gap-3 pt-5 sm:grid-cols-[1fr_220px] sm:items-center">
-                  <div>
-                    <Label htmlFor="hr-duration">HR Internship Duration</Label>
-                    <p className="mt-1 text-xs text-muted-foreground">Choose 1–6 months. Task deadlines scale with the selected duration.</p>
-                  </div>
-                  <Select value={String(hrDurationMonths)} onValueChange={(value) => setHrDurationMonths(Number(value))}>
-                    <SelectTrigger id="hr-duration"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {[1, 2, 3, 4, 5, 6].map((months) => (
-                        <SelectItem key={months} value={String(months)}>{months} {months === 1 ? "Month" : "Months"} · {months * 30} days</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </CardContent>
-              </Card>
-            )}
+            <Card className="border-primary/20 bg-primary/5">
+              <CardContent className="grid gap-3 pt-5 sm:grid-cols-[1fr_220px] sm:items-center">
+                <div>
+                  <Label htmlFor="internship-duration">
+                    {selectedProgram === "hr" ? "HR Internship Duration" : "Software Internship Duration"}
+                  </Label>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {selectedProgram === "hr"
+                      ? "Choose 1–6 months. Task timers run sequentially (5d / 10d / 5d / 10d) and restart if incomplete."
+                      : "Choose 1–6 months for your selected Software course. Your Offer Letter, ID Card & Certificate reflect this duration."}
+                  </p>
+                </div>
+                <Select
+                  value={String(activeDurationMonths)}
+                  onValueChange={(value) =>
+                    selectedProgram === "hr"
+                      ? setHrDurationMonths(Number(value))
+                      : setSoftwareDurationMonths(Number(value))
+                  }
+                >
+                  <SelectTrigger id="internship-duration"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {[1, 2, 3, 4, 5, 6].map((months) => (
+                      <SelectItem key={months} value={String(months)}>
+                        {months} {months === 1 ? "Month" : "Months"} · {months * 30} days
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </CardContent>
+            </Card>
 
             {alreadyEnrolled && (
               <Alert>
@@ -810,21 +867,41 @@ const InternshipEnrollPage = () => {
             <CardContent className="space-y-5">
               <div className="grid md:grid-cols-2 gap-4">
                 {selectedProgram === "software" && (
-                  <div className="md:col-span-2">
-                    <Label>Software Internship Course Selection *</Label>
-                    <Select value={selectedCourse} onValueChange={setSelectedCourse}>
-                      <SelectTrigger className="mt-1">
-                        <SelectValue placeholder="Select a software internship course" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
-                          <SelectItem key={course.id} value={course.label}>
-                            {course.label} — {course.skills} ({course.duration})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <>
+                    <div>
+                      <Label>Software Internship Course Selection *</Label>
+                      <Select value={selectedCourse} onValueChange={setSelectedCourse}>
+                        <SelectTrigger className="mt-1">
+                          <SelectValue placeholder="Select a software internship course" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                            <SelectItem key={course.id} value={course.label}>
+                              {course.label} — {course.skills}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Software Internship Duration (1–6 Months) *</Label>
+                      <Select
+                        value={String(softwareDurationMonths)}
+                        onValueChange={(value) => setSoftwareDurationMonths(Number(value))}
+                      >
+                        <SelectTrigger className="mt-1">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {[1, 2, 3, 4, 5, 6].map((months) => (
+                            <SelectItem key={months} value={String(months)}>
+                              {months} {months === 1 ? "Month" : "Months"} · {months * 30} days
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
                 )}
                 <div>
                   <Label>Full Name *</Label>
@@ -1085,7 +1162,7 @@ const InternshipEnrollPage = () => {
             specialization: selectedProgram === "software" ? selectedCourse : undefined,
             startDate: activatedInternship?.start_date || form.start_date || new Date().toISOString().slice(0, 10),
             endDate: activatedInternship?.end_date || computeEndDate(form.start_date),
-            durationMonths: selectedProgram === "hr" ? hrDurationMonths : undefined,
+            durationMonths: activeDurationMonths,
             issuedAt: new Date().toISOString(),
             email: form.email || user?.email || "",
             mobile: form.mobile,

@@ -1,4 +1,4 @@
-import aadhyraLogo from "@/assets/aadhyra-logo.png";
+import aadhyraOfferLogo from "@/assets/aadhyra-logo-offer.png";
 import {
   getOfferLetterClausePages,
   resolveOfferLetterData,
@@ -60,13 +60,16 @@ export const OfferLetterPreview = ({ params }: OfferLetterPreviewProps) => {
         <div className="border border-black px-6 py-8 sm:px-10 sm:py-10 min-h-[720px] flex flex-col">
           <div className="flex flex-col items-center text-center">
             <img
-              src={aadhyraLogo}
+              src={aadhyraOfferLogo}
               alt="Aadhyra Innovations"
               className="h-28 w-28 sm:h-32 sm:w-32 object-contain mb-3"
             />
             <h3 className="text-lg sm:text-xl font-bold tracking-wide text-[#1D66C1]">
-              {data.companyLegalName}
+              {data.companyShortName}
             </h3>
+            <p className="text-xs sm:text-sm font-bold tracking-wide text-[#1D66C1] mt-0.5">
+              {data.companyUnitLine}
+            </p>
             <p className="text-xs sm:text-sm text-[#EA762A] mt-1">
               Email: {data.companyEmail} | Contact: {data.companyPhone}
             </p>
@@ -76,9 +79,10 @@ export const OfferLetterPreview = ({ params }: OfferLetterPreviewProps) => {
             </h4>
           </div>
 
-          <div className="mt-5 space-y-1.5 text-xs sm:text-sm">
-            <p className="font-bold">{data.companyLegalName}</p>
-            <p className="font-bold">OFFER LETTER</p>
+          <div className="mt-5 space-y-1 text-xs sm:text-sm">
+            <p className="font-bold">{data.companyShortName}</p>
+            <p className="font-bold text-[11px] sm:text-xs">{data.companyUnitLine}</p>
+            <p className="font-bold pt-0.5">OFFER LETTER</p>
           </div>
 
           <div className="mt-4 space-y-2 text-xs sm:text-sm leading-relaxed">
@@ -92,7 +96,7 @@ export const OfferLetterPreview = ({ params }: OfferLetterPreviewProps) => {
           <div className="mt-6 space-y-2 text-xs sm:text-sm leading-relaxed">
             <p>Dear {data.internName},</p>
             <p>
-              I am pleased to offer employment on behalf of {data.companyShortName}
+              I am pleased to offer employment on behalf of {data.companyLegalName}
               <br />
               on the following terms and conditions. Please read this letter carefully.
             </p>
