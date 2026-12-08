@@ -6,6 +6,7 @@ import InternshipEnrollPage from "../InternshipEnrollPage";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram } from "@/lib/internshipDb";
 import { supabase } from "@/integrations/supabase/client";
+import { saveInternEnrollmentDocuments } from "@/lib/internProofs";
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: vi.fn(),
@@ -21,7 +22,26 @@ vi.mock("@/lib/internshipDb", () => ({
   fetchInternshipProgramsWithPlans: vi.fn(),
   fetchUserInternshipByProgram: vi.fn(),
   loadRazorpayCheckoutScript: vi.fn(),
+  untypedSupabase: {},
 }));
+
+vi.mock("@/lib/internProofs", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/internProofs")>("@/lib/internProofs");
+  return {
+    ...actual,
+    fetchUserInternEnrollmentDocuments: vi.fn().mockResolvedValue([]),
+    saveInternEnrollmentDocuments: vi.fn().mockResolvedValue({
+      id: "doc-1",
+      user_id: "student-789",
+      program_type: "hr",
+      aadhaar_proof_path: "student-789/hr/aadhaar.pdf",
+      resume_path: "student-789/hr/resume.pdf",
+      passport_photo_path: "student-789/hr/photo.jpg",
+      pan_card_path: "student-789/hr/pan.pdf",
+    }),
+    linkInternEnrollmentDocumentsToInternship: vi.fn().mockResolvedValue(undefined),
+  };
+});
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -136,12 +156,28 @@ describe("InternshipEnrollPage", () => {
     const collegeInput = screen.getByPlaceholderText("Enter college or organization");
     fireEvent.change(collegeInput, { target: { value: "BITS Pilani" } });
 
+    URL.createObjectURL = vi.fn(() => "blob:mock-photo");
+    URL.revokeObjectURL = vi.fn();
+    fireEvent.change(screen.getByLabelText(/Aadhaar Card \/ ID Proof/i), {
+      target: { files: [new File(["a"], "aadhaar.pdf", { type: "application/pdf" })] },
+    });
+    fireEvent.change(screen.getByLabelText(/Resume \/ CV/i), {
+      target: { files: [new File(["r"], "resume.pdf", { type: "application/pdf" })] },
+    });
+    fireEvent.change(screen.getByLabelText(/Passport Size Photo/i), {
+      target: { files: [new File(["p"], "photo.jpg", { type: "image/jpeg" })] },
+    });
+    fireEvent.change(screen.getByLabelText(/PAN Card/i), {
+      target: { files: [new File(["n"], "pan.pdf", { type: "application/pdf" })] },
+    });
+
     const policyCheckbox = screen.getByRole("checkbox");
     fireEvent.click(policyCheckbox);
 
     fireEvent.click(screen.getByRole("button", { name: /Proceed to Razorpay Checkout/i }));
 
     await waitFor(() => {
+      expect(saveInternEnrollmentDocuments).toHaveBeenCalledTimes(1);
       expect(screen.getByText("Complete Verified Payment")).toBeDefined();
       expect(screen.getByText("₹299")).toBeDefined();
       expect(screen.getByRole("button", { name: /Pay ₹299 via Razorpay/i })).toBeDefined();

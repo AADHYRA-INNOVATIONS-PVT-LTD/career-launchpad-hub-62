@@ -263,11 +263,37 @@
 }
 
 .stipend-marquee {
-  animation: stipend-marquee-right 24s linear infinite;
+  animation: stipend-marquee-right 28s linear infinite;
 }
 
 .stipend-marquee:hover {
   animation-play-state: paused;
+}
+
+.stipend-marquee-mask {
+  mask-image: linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+}
+
+.stipend-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.stipend-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  transform: translateX(-140%);
+  animation: stipend-sheen 4.8s ease-in-out infinite;
+  pointer-events: none;
 }
 
 @keyframes stipend-marquee-right {
@@ -275,8 +301,14 @@
   to { transform: translateX(0); }
 }
 
+@keyframes stipend-sheen {
+  0%, 55% { transform: translateX(-140%); }
+  100% { transform: translateX(320%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .stipend-marquee {
+  .stipend-marquee,
+  .stipend-shimmer::after {
     animation: none;
     transform: none;
   }

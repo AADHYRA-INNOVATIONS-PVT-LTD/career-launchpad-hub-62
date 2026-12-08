@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,8 +23,10 @@ import {
   Loader2,
   Lock,
   Plus,
+  Rocket,
   Send,
   Sparkles,
+  Trophy,
   Unlock,
   UserCheck,
   UserPlus,
@@ -33,6 +35,13 @@ import {
 import { toast } from "sonner";
 import { fetchHrWorkspaceData, fetchUserInternshipByProgram, fetchUserInternships, untypedSupabase } from "@/lib/internshipDb";
 import { computeHrUnlockState, HR_WORKSPACE_UPDATED_EVENT } from "@/lib/hrChatbotGuide";
+import {
+  computeHrTaskDueAt,
+  formatHrTaskCountdown,
+  getHrTasksNeedingTimerSync,
+  HR_TASK_DEFAULTS,
+  HR_TASK_DURATION_DAYS,
+} from "@/lib/hrTaskTimers";
 import {
   countTask4Progress,
   fetchHrStudentProjects,
@@ -140,19 +149,6 @@ const statusBadge = (status: string) => {
   }
 };
 
-const formatTaskCountdown = (dueAt?: string | null, now = Date.now()) => {
-  if (!dueAt) return "Timer starts now";
-  const remainingMs = new Date(dueAt).getTime() - now;
-  if (!Number.isFinite(remainingMs)) return "Deadline unavailable";
-  if (remainingMs <= 0) return "Deadline passed";
-  const totalSeconds = Math.floor(remainingMs / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return `${days}d ${hours}h ${minutes}m ${seconds}s remaining`;
-};
-
 const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) => {
   const { user, profile, isAdmin } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -170,6 +166,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
   const [certificates, setCertificates] = useState<CertLite[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [clockNow, setClockNow] = useState(Date.now());
+  const timerSyncKeysRef = useRef<Set<string>>(new Set());
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -321,38 +318,77 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
   const task4Progress = countTask4Progress(studentProjects);
   const task4Completed = task4Progress.isCompleted;
 
+  const task1Expired = Boolean(internship && !task1Completed && (!task1Record?.due_at || new Date(task1Record.due_at).getTime() <= clockNow));
+  const task2Expired = Boolean(task2Unlocked && !task2Completed && (!task2Record?.due_at || new Date(task2Record.due_at).getTime() <= clockNow));
+  const task3Expired = Boolean(task3Unlocked && !task3Completed && (!task3Record?.due_at || new Date(task3Record.due_at).getTime() <= clockNow));
+  const task4Expired = Boolean(task4Unlocked && !task4Completed && (!task4Record?.due_at || new Date(task4Record.due_at).getTime() <= clockNow));
+
   useEffect(() => {
-    if (!internship) return;
+    if (!internship || !user) return;
 
-    const timersToStart = [
-      { taskNumber: 2, unlocked: task2Unlocked, dueAt: task2Record?.due_at, durationDays: 10 },
-      { taskNumber: 3, unlocked: task3Unlocked, dueAt: task3Record?.due_at, durationDays: 5 },
-      { taskNumber: 4, unlocked: task4Unlocked, dueAt: task4Record?.due_at, durationDays: 10 },
-    ].filter((task) => task.unlocked && !task.dueAt);
+    const tasksToSync = getHrTasksNeedingTimerSync(
+      [
+        { taskNumber: 1, unlocked: true, completed: task1Completed, record: task1Record },
+        { taskNumber: 2, unlocked: task2Unlocked, completed: task2Completed, record: task2Record },
+        { taskNumber: 3, unlocked: task3Unlocked, completed: task3Completed, record: task3Record },
+        { taskNumber: 4, unlocked: task4Unlocked, completed: task4Completed, record: task4Record },
+      ],
+      clockNow,
+    ).filter((item) => {
+      const syncKey = `${internship.id}:${item.taskNumber}:${item.previousDueAt ?? "null"}:${item.reason}`;
+      return !timerSyncKeysRef.current.has(syncKey);
+    });
 
-    if (timersToStart.length === 0) return;
+    if (tasksToSync.length === 0) return;
+
+    const activeSyncKeys = tasksToSync.map(
+      (item) => `${internship.id}:${item.taskNumber}:${item.previousDueAt ?? "null"}:${item.reason}`,
+    );
+    activeSyncKeys.forEach((key) => timerSyncKeysRef.current.add(key));
 
     let cancelled = false;
     const startedAt = Date.now();
     void Promise.all(
-      timersToStart.map(({ taskNumber, durationDays }) =>
-        untypedSupabase
+      tasksToSync.map(({ taskNumber, durationDays, hasRow, previousDueAt }) => {
+        const nextDueAt = computeHrTaskDueAt(durationDays, startedAt);
+        if (!hasRow) {
+          const meta = HR_TASK_DEFAULTS[taskNumber];
+          return untypedSupabase
+            .from("hr_task_submissions")
+            .upsert(
+              {
+                internship_id: internship.id,
+                user_id: user.id,
+                task_number: taskNumber,
+                title: meta.title,
+                target_count: meta.targetCount,
+                due_at: nextDueAt,
+              },
+              { onConflict: "internship_id,task_number" },
+            )
+            .select("task_number");
+        }
+        const query = untypedSupabase
           .from("hr_task_submissions")
-          .update({ due_at: new Date(startedAt + durationDays * 24 * 60 * 60 * 1000).toISOString() })
+          .update({ due_at: nextDueAt })
           .eq("internship_id", internship.id)
-          .eq("task_number", taskNumber)
-          .is("due_at", null)
-          .select("task_number"),
-      ),
+          .eq("task_number", taskNumber);
+        return (previousDueAt === null ? query.is("due_at", null) : query.eq("due_at", previousDueAt)).select("task_number");
+      }),
     )
       .then(async (results) => {
         const failed = results.find(({ error }) => error);
         if (failed?.error) throw failed.error;
         if (!cancelled && results.some(({ data }) => (data?.length ?? 0) > 0)) {
+          const restartedTasks = tasksToSync.filter((t) => t.reason === "restart").map((t) => `Task ${t.taskNumber}`);
+          if (restartedTasks.length > 0) {
+            toast.info(`${restartedTasks.join(", ")} deadline elapsed without completion — timer restarted from day 1.`);
+          }
           await loadWorkspace();
         }
       })
       .catch((error: unknown) => {
+        activeSyncKeys.forEach((key) => timerSyncKeysRef.current.delete(key));
         if (!cancelled) {
           toast.error(error instanceof Error ? error.message : "Could not start the task countdown.");
         }
@@ -363,12 +399,22 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
     };
   }, [
     internship?.id,
+    user?.id,
     loadWorkspace,
+    task1Completed,
+    task1Expired,
+    task1Record?.due_at,
     task2Unlocked,
+    task2Completed,
+    task2Expired,
     task2Record?.due_at,
     task3Unlocked,
+    task3Completed,
+    task3Expired,
     task3Record?.due_at,
     task4Unlocked,
+    task4Completed,
+    task4Expired,
     task4Record?.due_at,
   ]);
 
@@ -700,49 +746,84 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
         </TabsList>
 
         <TabsContent value="tasks" className="space-y-6">
-          <div className="sticky top-0 z-20 overflow-hidden rounded-2xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-100 px-4 py-3 shadow-lg backdrop-blur dark:from-amber-950 dark:via-yellow-950/80 dark:to-orange-950">
+          <div className="stipend-shimmer sticky top-0 z-20 rounded-2xl border border-amber-400/70 bg-gradient-to-r from-amber-50 via-orange-50/90 to-yellow-100 px-4 py-3.5 shadow-lg ring-1 ring-orange-400/20 backdrop-blur dark:border-amber-500/40 dark:from-amber-950/95 dark:via-orange-950/85 dark:to-yellow-950/90">
+            <div className="pointer-events-none absolute -left-8 -top-10 h-28 w-28 rounded-full bg-amber-400/25 blur-2xl" aria-hidden="true" />
+            <div className="pointer-events-none absolute -bottom-10 right-12 h-28 w-28 rounded-full bg-orange-500/20 blur-2xl" aria-hidden="true" />
             <div className="relative flex items-center gap-3 sm:gap-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md">
-                <Sparkles className="h-5 w-5" aria-hidden="true" />
+              <div className="relative shrink-0">
+                <div className="absolute -inset-1 rounded-2xl bg-gradient-to-tr from-amber-400 via-orange-500 to-rose-500 opacity-50 blur-sm animate-pulse" aria-hidden="true" />
+                <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 text-white shadow-md">
+                  <Trophy className="h-5 w-5" aria-hidden="true" />
+                </div>
               </div>
               <div className="min-w-0 flex-1">
-                <div className="overflow-hidden" aria-hidden="true">
-                  <div className="stipend-marquee flex w-max items-center gap-10 whitespace-nowrap">
+                <div className="stipend-marquee-mask overflow-hidden" aria-hidden="true">
+                  <div className="stipend-marquee flex w-max items-center gap-8 whitespace-nowrap">
                     {[0, 1].map((copy) => (
-                      <span key={copy} className="flex items-center gap-2 text-sm font-extrabold text-amber-950 dark:text-amber-100">
-                        <Sparkles className="h-4 w-4 text-orange-500" />
-                        Performance-based stipend opportunity: ₹10,000–₹15,000
-                        <span className="text-orange-500">✦</span>
-                      </span>
+                      <div key={copy} className="flex items-center gap-8">
+                        <span className="flex items-center gap-2 text-sm font-extrabold text-amber-950 dark:text-amber-100">
+                          <Sparkles className="h-4 w-4 text-orange-500" />
+                          Performance-Based Stipend Opportunity:
+                          <span className="inline-flex items-center rounded-full bg-gradient-to-r from-orange-500 to-amber-500 px-2.5 py-0.5 text-xs font-black tracking-wide text-white shadow-sm">
+                            ₹20,000 – ₹25,000
+                          </span>
+                        </span>
+                        <span className="text-orange-400">✦</span>
+                        <span className="flex items-center gap-1.5 text-xs font-bold text-orange-900 dark:text-amber-200">
+                          <Rocket className="h-3.5 w-3.5 text-rose-500" />
+                          Fast-Track Full-Time Offer (FTE) Conversion
+                        </span>
+                        <span className="text-orange-400">✦</span>
+                        <span className="flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-200">
+                          <Trophy className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                          Complete Sequential Tasks On Time &amp; Unlock Top Performer Rewards
+                        </span>
+                        <span className="text-orange-400">✦</span>
+                      </div>
                     ))}
                   </div>
                 </div>
-                <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
-                  Eligibility depends on task quality, deadline completion, and Admin approval.
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-amber-900/85 dark:text-amber-200/85">
+                  <span className="font-semibold text-orange-700 dark:text-amber-300">Hover to pause</span>
+                  <span>·</span>
+                  <span>Eligibility depends on task quality, deadline completion, and Admin approval.</span>
                 </p>
-                <span className="sr-only">Performance-based stipend opportunity: ₹10,000–₹15,000. Eligibility depends on task quality, deadline completion, and Admin approval.</span>
+                <span className="sr-only">
+                  Performance-based stipend opportunity: ₹20,000–₹25,000. Eligibility depends on task quality, deadline completion, and Admin approval.
+                </span>
               </div>
-              <Badge className="hidden shrink-0 border-amber-500/30 bg-white/70 text-amber-900 shadow-sm sm:inline-flex dark:bg-amber-900 dark:text-amber-100">
-                Performance reward
-              </Badge>
+              <div className="hidden shrink-0 flex-col items-end gap-1 sm:flex">
+                <Badge className="border-0 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-3 py-1 text-xs font-bold text-white shadow-sm">
+                  ₹20K–₹25K Reward
+                </Badge>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-orange-800/80 dark:text-amber-300/80">
+                  Merit + FTE Track
+                </span>
+              </div>
             </div>
           </div>
           <Card className="border-primary/20 bg-primary/[0.03] shadow-sm">
             <CardContent className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
               {[
-                { label: "Task 1", task: task1Record, days: 5, unlocked: Boolean(internship) },
-                { label: "Task 2", task: task2Record, days: 10, unlocked: task2Unlocked },
-                { label: "Task 3", task: task3Record, days: 5, unlocked: task3Unlocked },
-                { label: "Task 4", task: task4Record, days: 10, unlocked: task4Unlocked },
-              ].map(({ label, task, days, unlocked }) => (
+                { label: "Task 1", task: task1Record, days: HR_TASK_DURATION_DAYS[1], unlocked: Boolean(internship), completed: task1Completed },
+                { label: "Task 2", task: task2Record, days: HR_TASK_DURATION_DAYS[2], unlocked: task2Unlocked, completed: task2Completed },
+                { label: "Task 3", task: task3Record, days: HR_TASK_DURATION_DAYS[3], unlocked: task3Unlocked, completed: task3Completed },
+                { label: "Task 4", task: task4Record, days: HR_TASK_DURATION_DAYS[4], unlocked: task4Unlocked, completed: task4Completed },
+              ].map(({ label, task, days, unlocked, completed }) => (
                 <div key={label} className="rounded-lg border bg-background/80 p-2.5">
                   <p className="text-xs font-semibold">{unlocked ? label + " · " + days + " days allotted" : label + " · Locked"}</p>
                   <p className="mt-1 text-xs tabular-nums text-primary">
                     {!unlocked
                       ? (label === "Task 1" ? "Enroll to unlock this timer" : "Complete the previous task to unlock")
-                      : task?.due_at
-                      ? `Due in ${formatTaskCountdown(task.due_at, clockNow)}`
-                      : "Timer starts now"}
+                      : completed
+                      ? "Completed"
+                      : formatHrTaskCountdown({
+                          unlocked,
+                          completed,
+                          dueAt: task?.due_at,
+                          durationDays: days,
+                          now: clockNow,
+                        })}
                   </p>
                 </div>
               ))}
@@ -760,7 +841,16 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                     <CardTitle className="text-lg">TASK 1 — Paid Software Intern Recruitment</CardTitle>
                     <div className="flex flex-wrap gap-2 mt-1.5">
                       <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 5 Days</Badge>
-                      <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">{formatTaskCountdown(task1Record?.due_at, clockNow)}</Badge>
+                      <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">
+                        {formatHrTaskCountdown({
+                          unlocked: Boolean(internship),
+                          completed: task1Completed,
+                          dueAt: task1Record?.due_at,
+                          durationDays: HR_TASK_DURATION_DAYS[1],
+                          now: clockNow,
+                          lockedLabel: "Enroll to unlock",
+                        })}
+                      </Badge>
                       <Badge variant="secondary" className="text-xs">Target: 2 Paid Software Interns</Badge>
                       <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">
                         {task1ApprovedOnboarded} / 2 Approved &amp; Onboarded
@@ -914,7 +1004,15 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                       <CardTitle className="text-lg">TASK 2 — Paid HR Intern Recruitment</CardTitle>
                       <div className="flex flex-wrap gap-2 mt-1.5">
                         <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 10 Days</Badge>
-                        <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">{formatTaskCountdown(task2Record?.due_at, clockNow)}</Badge>
+                        <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">
+                          {formatHrTaskCountdown({
+                            unlocked: task2Unlocked,
+                            completed: task2Completed,
+                            dueAt: task2Record?.due_at,
+                            durationDays: HR_TASK_DURATION_DAYS[2],
+                            now: clockNow,
+                          })}
+                        </Badge>
                         <Badge variant="secondary" className="text-xs">Target: 8–10 Paid HR Interns</Badge>
                         <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">
                           {task2ApprovedOnboarded} / 8 Approved &amp; Onboarded
@@ -1054,7 +1152,15 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                       <CardTitle className="text-lg">TASK 3 — Select Any One Option</CardTitle>
                       <div className="mt-1.5 flex flex-wrap gap-2">
                         <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 5 Days</Badge>
-                        <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">{formatTaskCountdown(task3Record?.due_at, clockNow)}</Badge>
+                        <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">
+                          {formatHrTaskCountdown({
+                            unlocked: task3Unlocked,
+                            completed: task3Completed,
+                            dueAt: task3Record?.due_at,
+                            durationDays: HR_TASK_DURATION_DAYS[3],
+                            now: clockNow,
+                          })}
+                        </Badge>
                       </div>
                       <CardDescription>
                         Choose exactly ONE milestone: Working Project Submission, 100 Interviewers (80 verified), or Client Onboarding.
@@ -1228,7 +1334,14 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
                     <div className="flex flex-wrap gap-2 mt-1.5">
                       {task4Unlocked && <Badge variant="outline" className="text-xs gap-1"><Clock className="h-3 w-3" /> Duration: 10 Days</Badge>}
                       <Badge className="bg-primary/10 text-primary border-primary/20 text-xs tabular-nums">
-                        {task4Unlocked ? formatTaskCountdown(task4Record?.due_at, clockNow) : "Complete Task 3 to unlock"}
+                        {formatHrTaskCountdown({
+                          unlocked: task4Unlocked,
+                          completed: task4Completed,
+                          dueAt: task4Record?.due_at,
+                          durationDays: HR_TASK_DURATION_DAYS[4],
+                          now: clockNow,
+                          lockedLabel: "Complete Task 3 to unlock",
+                        })}
                       </Badge>
                       <Badge variant="secondary" className="text-xs">Target: At Least 5 Paid Projects</Badge>
                       <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">
@@ -1245,7 +1358,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
               <div className="bg-muted/40 rounded-lg p-4 border text-sm space-y-2">
                 <p className="font-semibold">Objective: Register at least 5 student projects (₹4,000 / ₹6,000 / ₹9,000)</p>
                 <p className="text-xs text-muted-foreground">
-                  Register projects and verify payment proofs on the Registration page, or look up any Project ID and linked login details in the HR Project Dashboard. Once 5 student projects are verified as paid and Tasks 1–3 are complete, your Completion Certificate unlocks.
+                  Register projects and verify payment proofs on the Registration page, or look up any Project ID and linked login details in the HR Project Dashboard. Once 5 student projects are verified as paid and Tasks 1–3 are complete (or after 1 month internship duration), your Completion Certificate unlocks.
                 </p>
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button asChild size="sm" className="gap-1.5">
@@ -1327,7 +1440,7 @@ const HRInternDashboard = ({ defaultTab = "tasks" }: { defaultTab?: string }) =>
             <Card className="shadow-card">
               <CardHeader><CardTitle className="text-base">Performance-Based Stipend &amp; FTE Notice</CardTitle></CardHeader>
               <CardContent className="text-xs text-muted-foreground space-y-1">
-                <p>Stipend opportunity of <strong>₹10,000–₹15,000</strong> is performance-based and merit-evaluated.</p>
+                <p>Stipend opportunity of <strong>₹20,000–₹25,000</strong> is performance-based and merit-evaluated.</p>
                 <p>Requires verified completion of sequential tasks and Admin approval.</p>
               </CardContent>
             </Card>

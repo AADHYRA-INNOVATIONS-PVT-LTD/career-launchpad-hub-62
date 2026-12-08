@@ -18,7 +18,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
-import { Search, Eye, Loader2 } from 'lucide-react';
+import { countUploadedProofs, fetchInternEnrollmentDocumentsByProgram } from '@/lib/internProofs';
+import { InternProofsDialog, type InternProofsViewerTarget } from '@/components/admin/InternProofsDialog';
+import type { InternEnrollmentDocumentsRecord } from '@/types/internship';
+import { Search, Eye, Loader2, ShieldCheck } from 'lucide-react';
 import { format } from 'date-fns';
 
 interface Student {
@@ -42,6 +45,7 @@ interface Student {
     passed: boolean | null;
     score: number | null;
   }>;
+  enrollment_docs?: InternEnrollmentDocumentsRecord[];
 }
 
 const AdminStudents = () => {
@@ -50,6 +54,8 @@ const AdminStudents = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [proofViewerTarget, setProofViewerTarget] = useState<InternProofsViewerTarget | null>(null);
+  const [proofViewerOpen, setProofViewerOpen] = useState(false);
 
   useEffect(() => {
     fetchStudents();
@@ -70,10 +76,13 @@ const AdminStudents = () => {
         .from('enrollments')
         .select('id, user_id, status, course:courses(title)');
 
-      // Fetch interview attempts
-      const { data: interviews } = await supabase
-        .from('interview_attempts')
-        .select('id, user_id, round, status, passed, score');
+      // Fetch interview attempts and enrollment KYC documents
+      const [{ data: interviews }, enrollmentDocs] = await Promise.all([
+        supabase
+          .from('interview_attempts')
+          .select('id, user_id, round, status, passed, score'),
+        fetchInternEnrollmentDocumentsByProgram(),
+      ]);
 
       // Join data manually
       const studentsWithData = (profiles || []).map((profile) => ({
@@ -90,6 +99,7 @@ const AdminStudents = () => {
             passed: i.passed,
             score: i.score,
           })),
+        enrollment_docs: enrollmentDocs.filter((d) => d.user_id === profile.user_id),
       })) as Student[];
 
       setStudents(studentsWithData);
@@ -255,6 +265,52 @@ const AdminStudents = () => {
               </div>
 
               <div>
+                <h4 className="font-semibold mb-2">Internship Enrollment Proofs (KYC)</h4>
+                {selectedStudent.enrollment_docs?.length ? (
+                  <div className="space-y-2">
+                    {selectedStudent.enrollment_docs.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="flex items-center justify-between p-3 bg-muted rounded-lg"
+                      >
+                        <div>
+                          <span className="font-medium uppercase text-xs mr-2">{doc.program_type}</span>
+                          <span className="text-sm">
+                            {countUploadedProofs(doc)}/4 proofs uploaded (Aadhaar, Resume, Photo, PAN)
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setProofViewerTarget({
+                              fullName: doc.full_name || selectedStudent.full_name,
+                              email: doc.email,
+                              mobile: doc.mobile || selectedStudent.mobile,
+                              qualification: doc.qualification || selectedStudent.qualification,
+                              programType: doc.program_type,
+                              college: doc.college,
+                              city: doc.city,
+                              bloodGroup: doc.blood_group,
+                              address: doc.address,
+                              docs: doc,
+                            });
+                            setProofViewerOpen(true);
+                          }}
+                        >
+                          <ShieldCheck className="h-4 w-4 mr-1" />
+                          View Proofs
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground text-sm">No internship KYC proofs uploaded</p>
+                )}
+              </div>
+
+              <div>
                 <h4 className="font-semibold mb-2">Interview Attempts</h4>
                 {selectedStudent.interview_attempts?.length ? (
                   <div className="space-y-2">
@@ -298,6 +354,12 @@ const AdminStudents = () => {
           )}
         </DialogContent>
       </Dialog>
+
+      <InternProofsDialog
+        open={proofViewerOpen}
+        onOpenChange={setProofViewerOpen}
+        target={proofViewerTarget}
+      />
     </div>
   );
 };

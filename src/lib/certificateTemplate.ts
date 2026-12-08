@@ -28,6 +28,46 @@ export interface ResolvedCertificateData {
 }
 
 export const COMPANY_CIN = "U62013KA2026PTC232313";
+export const ONE_MONTH_CERTIFICATE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Returns true once at least 1 month (30 days) has elapsed since the internship start date. */
+export function hasCompletedOneMonthDuration(
+  internship?: { start_date?: string | null; created_at?: string | null; status?: string | null } | null,
+  now = Date.now(),
+): boolean {
+  if (!internship) return false;
+  const anchor = internship.start_date || internship.created_at;
+  if (!anchor) return false;
+  const startMs = new Date(anchor).getTime();
+  if (!Number.isFinite(startMs)) return false;
+  return now - startMs >= ONE_MONTH_CERTIFICATE_DAYS * DAY_MS;
+}
+
+/**
+ * Resolves whether an HR or Software intern can view & download their certificate:
+ * unlocks if issued by admin, marked completed, all tasks are completed, OR 1 month has elapsed.
+ */
+export function resolveInternshipCertificateUnlock({
+  internship,
+  hasIssuedCertificate = false,
+  allTasksCompleted = false,
+  now = Date.now(),
+}: {
+  internship?: { start_date?: string | null; created_at?: string | null; status?: string | null } | null;
+  hasIssuedCertificate?: boolean;
+  allTasksCompleted?: boolean;
+  now?: number;
+}): { unlocked: boolean; hasOneMonthElapsed: boolean } {
+  const hasOneMonthElapsed = hasCompletedOneMonthDuration(internship, now);
+  const unlocked =
+    Boolean(hasIssuedCertificate) ||
+    internship?.status === "completed" ||
+    Boolean(allTasksCompleted) ||
+    hasOneMonthElapsed;
+
+  return { unlocked, hasOneMonthElapsed };
+}
 
 /** Determines which of Internship / Project / Course checkboxes should be marked from the learner's data. */
 export function resolveCertificateCategories(params: {

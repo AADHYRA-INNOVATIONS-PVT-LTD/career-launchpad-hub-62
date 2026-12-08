@@ -2,9 +2,18 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { buildCertificatePdf } from "@/lib/pdfGenerators";
-import { resolveCertificateCategories, resolveCertificateData } from "@/lib/certificateTemplate";
+import {
+  ONE_MONTH_CERTIFICATE_DAYS,
+  hasCompletedOneMonthDuration,
+  resolveCertificateCategories,
+  resolveCertificateData,
+  resolveInternshipCertificateUnlock,
+} from "@/lib/certificateTemplate";
 import { InternDocumentsPanel } from "@/components/internship/InternDocumentsPanel";
 import type { InternshipRecord } from "@/types/internship";
+
+const makeRecentDate = (daysAgo: number) =>
+  new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 const sampleInternship: InternshipRecord = {
   id: "intern-1",
@@ -26,6 +35,13 @@ const sampleInternship: InternshipRecord = {
   college: "Anna University",
   city: "Chennai",
   created_at: "2026-11-01T00:00:00.000Z",
+};
+
+const recentInternship: InternshipRecord = {
+  ...sampleInternship,
+  start_date: makeRecentDate(5),
+  end_date: makeRecentDate(-25),
+  created_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
 };
 
 describe("Completion Certificate generation and unlock", () => {
@@ -74,13 +90,13 @@ describe("Completion Certificate generation and unlock", () => {
     expect(content).toContain("ADH-CERT-2026-999");
   });
 
-  it("keeps Certificate locked until all tasks are completed and unlocks when complete", () => {
+  it("keeps Certificate locked before 1 month if tasks are incomplete, and unlocks after all tasks OR after 1 month (HR & Software)", () => {
     const { rerender } = render(
       <MemoryRouter>
         <InternDocumentsPanel
           internName="Srinivasan.V"
           internEmail="srinivenkat1213@gmail.com"
-          internship={sampleInternship}
+          internship={recentInternship}
           programType="hr"
           documents={[]}
           invoices={[]}
@@ -92,14 +108,14 @@ describe("Completion Certificate generation and unlock", () => {
     );
 
     expect(screen.getByRole("button", { name: /Certificate PDF/i })).toBeDisabled();
-    expect(screen.getByText(/Unlocks After All Tasks/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unlocks After 1 Month or All Tasks/i)).toBeInTheDocument();
 
     rerender(
       <MemoryRouter>
         <InternDocumentsPanel
           internName="Srinivasan.V"
           internEmail="srinivenkat1213@gmail.com"
-          internship={sampleInternship}
+          internship={recentInternship}
           programType="hr"
           documents={[]}
           invoices={[]}
@@ -113,5 +129,41 @@ describe("Completion Certificate generation and unlock", () => {
     expect(screen.getByRole("button", { name: /Certificate PDF/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /View/i })).toBeInTheDocument();
     expect(screen.getByText(/Unlocked · All Tasks Completed/i)).toBeInTheDocument();
+
+    // Unlocks after 1 month duration even when tasks are incomplete (both HR & Software)
+    const softwareOverOneMonth: InternshipRecord = {
+      ...sampleInternship,
+      program_type: "software",
+      intern_code: "ADH-SW-2026-2002",
+      start_date: makeRecentDate(ONE_MONTH_CERTIFICATE_DAYS),
+    };
+
+    expect(hasCompletedOneMonthDuration(recentInternship)).toBe(false);
+    expect(hasCompletedOneMonthDuration(softwareOverOneMonth)).toBe(true);
+    expect(
+      resolveInternshipCertificateUnlock({
+        internship: softwareOverOneMonth,
+        allTasksCompleted: false,
+      }),
+    ).toEqual({ unlocked: true, hasOneMonthElapsed: true });
+
+    rerender(
+      <MemoryRouter>
+        <InternDocumentsPanel
+          internName="Srinivasan.V"
+          internEmail="srinivenkat1213@gmail.com"
+          internship={softwareOverOneMonth}
+          programType="software"
+          documents={[]}
+          invoices={[]}
+          certificates={[]}
+          allTasksCompleted={false}
+          completionCategory="internship"
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("button", { name: /Certificate PDF/i })).toBeEnabled();
+    expect(screen.getByText(/Unlocked · 1 Month Completed/i)).toBeInTheDocument();
   });
 });

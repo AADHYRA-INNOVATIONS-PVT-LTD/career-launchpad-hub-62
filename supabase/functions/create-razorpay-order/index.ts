@@ -257,10 +257,11 @@ serve(async (req) => {
         resolvedProgramType = (prog?.code as "hr" | "software") || "software";
         planTitle = plan.name;
 
-        if (resolvedProgramType === "hr") {
-          const requestedMonths = Number(duration_months ?? 1);
+        if (resolvedProgramType === "hr" || resolvedProgramType === "software") {
+          const defaultMonths = resolvedProgramType === "hr" ? 1 : 6;
+          const requestedMonths = Number(duration_months ?? defaultMonths);
           if (!Number.isInteger(requestedMonths) || requestedMonths < 1 || requestedMonths > 6) {
-            return jsonResponse({ error: "HR internship duration must be between 1 and 6 months" }, 400);
+            return jsonResponse({ error: "Internship duration must be between 1 and 6 months" }, 400);
           }
           selectedDurationMonths = requestedMonths;
         }

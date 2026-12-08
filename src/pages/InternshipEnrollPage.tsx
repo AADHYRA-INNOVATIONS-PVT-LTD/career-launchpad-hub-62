@@ -21,16 +21,25 @@ import {
   Code2,
   CreditCard,
   Download,
+  FileCheck2,
   GraduationCap,
   IdCard,
   Loader2,
   Lock,
   ShieldAlert,
   ShieldCheck,
+  Upload,
   UserCheck,
 } from "lucide-react";
-import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type InternshipRecord, type ProgramType } from "@/types/internship";
+import { INTERNSHIP_CATALOG, SOFTWARE_INTERNSHIP_COURSES, type InternEnrollmentDocumentsRecord, type InternProofKey, type InternshipRecord, type ProgramType } from "@/types/internship";
 import { fetchInternshipProgramsWithPlans, fetchUserInternshipByProgram, loadRazorpayCheckoutScript } from "@/lib/internshipDb";
+import {
+  INTERN_PROOF_FIELDS,
+  fetchUserInternEnrollmentDocuments,
+  linkInternEnrollmentDocumentsToInternship,
+  saveInternEnrollmentDocuments,
+  validateInternProofFile,
+} from "@/lib/internProofs";
 import { downloadIdCardPdf, downloadInvoicePdf, downloadOfferLetterPdf } from "@/lib/pdfGenerators";
 import { OfferLetterPreview } from "@/components/internship/OfferLetterPreview";
 import type { OfferLetterParams } from "@/lib/offerLetterTemplate";
@@ -58,11 +67,28 @@ const InternshipEnrollPage = () => {
   const [selectedProgram, setSelectedProgram] = useState<ProgramType>(initialParam);
   const [hrDurationMonths, setHrDurationMonths] = useState(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem("aadhyra_enroll_draft") || "{}") as { durationMonths?: number };
-      const value = Number(saved.durationMonths || 1);
+      const saved = JSON.parse(sessionStorage.getItem("aadhyra_enroll_draft") || "{}") as {
+        programType?: ProgramType;
+        durationMonths?: number;
+        hrDurationMonths?: number;
+      };
+      const value = Number(saved.hrDurationMonths ?? (saved.programType === "hr" ? saved.durationMonths : 1));
       return Number.isInteger(value) && value >= 1 && value <= 6 ? value : 1;
     } catch {
       return 1;
+    }
+  });
+  const [softwareDurationMonths, setSoftwareDurationMonths] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem("aadhyra_enroll_draft") || "{}") as {
+        programType?: ProgramType;
+        durationMonths?: number;
+        softwareDurationMonths?: number;
+      };
+      const value = Number(saved.softwareDurationMonths ?? (saved.programType === "software" ? saved.durationMonths : 6));
+      return Number.isInteger(value) && value >= 1 && value <= 6 ? value : 6;
+    } catch {
+      return 6;
     }
   });
   const [selectedCourse, setSelectedCourse] = useState<string>(matchedCourse);
@@ -75,6 +101,10 @@ const InternshipEnrollPage = () => {
   const [activatedInternship, setActivatedInternship] = useState<InternshipRecord | null>(null);
   const [paymentRef, setPaymentRef] = useState<string>("");
   const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [proofFiles, setProofFiles] = useState<Partial<Record<InternProofKey, File | null>>>({});
+  const [existingProofRecord, setExistingProofRecord] = useState<InternEnrollmentDocumentsRecord | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [uploadingProofs, setUploadingProofs] = useState(false);
 
   const [form, setForm] = useState(() => {
     try {
@@ -140,20 +170,37 @@ const InternshipEnrollPage = () => {
   useEffect(() => {
     if (!user) {
       setAlreadyEnrolled(null);
+      setExistingProofRecord(null);
       return;
     }
     (async () => {
-      const existing = await fetchUserInternshipByProgram(user.id, selectedProgram);
+      const [existing, docsList] = await Promise.all([
+        fetchUserInternshipByProgram(user.id, selectedProgram),
+        fetchUserInternEnrollmentDocuments(user.id, selectedProgram),
+      ]);
       setAlreadyEnrolled(existing);
+      setExistingProofRecord(docsList[0] || null);
     })();
   }, [user, selectedProgram]);
 
+  useEffect(() => {
+    const selectedPhoto = proofFiles.passport_photo;
+    if (!selectedPhoto) {
+      setPhotoPreviewUrl(null);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(selectedPhoto);
+    setPhotoPreviewUrl(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [proofFiles.passport_photo]);
+
   const spec = INTERNSHIP_CATALOG[selectedProgram];
   const displayFee = dbPrices[selectedProgram];
-  const selectedDurationDays = selectedProgram === "hr" ? hrDurationMonths * 30 : spec.durationDays;
-  const selectedDurationLabel = selectedProgram === "hr"
-    ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}`
-    : spec.durationLabel;
+  const activeDurationMonths = selectedProgram === "hr" ? hrDurationMonths : softwareDurationMonths;
+  const selectedDurationDays = activeDurationMonths * 30;
+  const selectedDurationLabel = `${activeDurationMonths} ${activeDurationMonths === 1 ? "Month" : "Months"}`;
 
   const computeEndDate = (startIso: string) => {
     const base = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
@@ -189,7 +236,9 @@ const InternshipEnrollPage = () => {
           courseName: selectedProgram === "software" ? selectedCourse : undefined,
           startDate,
           endDate,
-          durationMonths: selectedProgram === "hr" ? hrDurationMonths : undefined,
+          durationMonths: activeDurationMonths,
+          hrDurationMonths,
+          softwareDurationMonths,
           internCode,
           batchName:
             activatedInternship?.batch_name ||
@@ -204,6 +253,51 @@ const InternshipEnrollPage = () => {
     return { startDate, endDate, internCode };
   };
 
+  const getMissingProofLabels = () =>
+    INTERN_PROOF_FIELDS.filter(
+      (field) => !proofFiles[field.key] && !existingProofRecord?.[field.pathColumn],
+    ).map((field) => field.label);
+
+  const handleProofFileChange = (docKey: InternProofKey, file: File | null) => {
+    if (!file) {
+      setProofFiles((prev) => ({ ...prev, [docKey]: null }));
+      return;
+    }
+    const validationError = validateInternProofFile(docKey, file);
+    if (validationError) {
+      toast({
+        title: "Invalid document file",
+        description: validationError,
+        variant: "destructive",
+      });
+      return;
+    }
+    setProofFiles((prev) => ({ ...prev, [docKey]: file }));
+  };
+
+  const persistUploadedProofsForUser = async (targetUserId: string) => {
+    const savedRecord = await saveInternEnrollmentDocuments({
+      userId: targetUserId,
+      programType: selectedProgram,
+      details: {
+        fullName: form.full_name,
+        email: form.email || user?.email || "",
+        mobile: form.mobile,
+        qualification: form.qualification,
+        college: form.college,
+        city: form.city,
+        bloodGroup: form.blood_group,
+        address: form.address,
+        courseSpecialization: selectedProgram === "software" ? selectedCourse : null,
+      },
+      files: proofFiles,
+      existingRecord: existingProofRecord,
+    });
+    setExistingProofRecord(savedRecord);
+    setProofFiles({});
+    return savedRecord;
+  };
+
   const handleContinueFromStep1 = () => {
     setStep(2);
   };
@@ -213,6 +307,15 @@ const InternshipEnrollPage = () => {
       toast({
         title: "Incomplete registration",
         description: "Please fill in full name, email address, mobile number, qualification, and college/institution.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const missingProofs = getMissingProofLabels();
+    if (missingProofs.length > 0) {
+      toast({
+        title: "Required verification proofs missing",
+        description: `Please upload: ${missingProofs.join(", ")}.`,
         variant: "destructive",
       });
       return;
@@ -229,14 +332,29 @@ const InternshipEnrollPage = () => {
     persistEnrollmentDraft();
 
     if (user) {
-      await supabase
-        .from("profiles")
-        .update({
-          full_name: form.full_name.trim(),
-          mobile: form.mobile.trim(),
-          qualification: form.qualification.trim(),
-        })
-        .eq("user_id", user.id);
+      setUploadingProofs(true);
+      try {
+        await supabase
+          .from("profiles")
+          .update({
+            full_name: form.full_name.trim(),
+            mobile: form.mobile.trim(),
+            qualification: form.qualification.trim(),
+          })
+          .eq("user_id", user.id);
+
+        await persistUploadedProofsForUser(user.id);
+      } catch (err) {
+        toast({
+          title: "Document upload failed",
+          description: err instanceof Error ? err.message : "Could not upload verification documents. Please try again.",
+          variant: "destructive",
+        });
+        setUploadingProofs(false);
+        return;
+      } finally {
+        setUploadingProofs(false);
+      }
     }
     setStep(3);
   };
@@ -314,6 +432,22 @@ const InternshipEnrollPage = () => {
 
     setSubmitting(true);
     try {
+      const missingProofs = getMissingProofLabels();
+      if (missingProofs.length > 0) {
+        toast({
+          title: "Verification documents needed",
+          description: `Please attach ${missingProofs.join(", ")} in Step 2 before paying.`,
+          variant: "destructive",
+        });
+        setStep(2);
+        setSubmitting(false);
+        return;
+      }
+
+      if (activeUser && (Object.values(proofFiles).some(Boolean) || !existingProofRecord)) {
+        await persistUploadedProofsForUser(activeUser.id);
+      }
+
       const sdkLoaded = await loadRazorpayCheckoutScript();
       if (!sdkLoaded) {
         throw new Error("Could not load Razorpay Checkout SDK. Check your internet connection.");
@@ -346,7 +480,7 @@ const InternshipEnrollPage = () => {
           amount: displayFee,
           program_code: selectedProgram,
           plan_code: spec.planCode,
-          duration_months: selectedProgram === "hr" ? hrDurationMonths : undefined,
+          duration_months: activeDurationMonths,
           college: form.college,
           city: form.city,
         },
@@ -447,7 +581,11 @@ const InternshipEnrollPage = () => {
                     status: "active",
                     start_date: startDate.toISOString().slice(0, 10),
                     end_date: endDate.toISOString().slice(0, 10),
-                    duration_months: selectedProgram === "hr" ? hrDurationMonths : null,
+                    duration_months: activeDurationMonths,
+                    college: form.college.trim() || null,
+                    city: form.city.trim() || null,
+                    blood_group: form.blood_group.trim() || null,
+                    address: form.address.trim() || null,
                   })
                   .select("*")
                   .single();
@@ -461,6 +599,10 @@ const InternshipEnrollPage = () => {
                   };
                 }
               }
+            }
+
+            if (activated?.id) {
+              await linkInternEnrollmentDocumentsToInternship(activeUser.id, selectedProgram, activated.id);
             }
 
             await refreshProfile();
@@ -522,7 +664,7 @@ const InternshipEnrollPage = () => {
           </Badge>
           <h1 className="font-heading text-3xl md:text-4xl font-bold mb-2">Internship Enrollment Portal</h1>
           <p className="text-muted-foreground">
-            Choose an HR duration from 1–6 months or a Software track with instant Offer Letter, ID Card & Dashboard access
+            Choose a 1–6 month HR or Software internship track with instant Offer Letter, ID Card & Dashboard access
           </p>
         </div>
 
@@ -582,7 +724,10 @@ const InternshipEnrollPage = () => {
                     <CardHeader>
                       <div className="flex items-center justify-between">
                         <Badge variant={selected ? "default" : "secondary"} className="gap-1">
-                          <Icon className="h-3.5 w-3.5" /> {code === "hr" ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}` : item.durationLabel}
+                          <Icon className="h-3.5 w-3.5" />{" "}
+                          {code === "hr"
+                            ? `${hrDurationMonths} ${hrDurationMonths === 1 ? "Month" : "Months"}`
+                            : `${softwareDurationMonths} ${softwareDurationMonths === 1 ? "Month" : "Months"}`}
                         </Badge>
                         <span className="text-xs font-medium text-muted-foreground">Fee shown at payment</span>
                       </div>
@@ -604,28 +749,51 @@ const InternshipEnrollPage = () => {
                       </div>
                       {code === "software" && (
                         <div
-                          className="pt-2 space-y-1.5"
+                          className="pt-2 space-y-3"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <Label className="text-xs font-semibold text-foreground">Course Specialization *</Label>
-                          <Select
-                            value={selectedCourse}
-                            onValueChange={(val) => {
-                              setSelectedCourse(val);
-                              setSelectedProgram("software");
-                            }}
-                          >
-                            <SelectTrigger className="bg-background">
-                              <SelectValue placeholder="Choose your course" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
-                                <SelectItem key={course.id} value={course.label}>
-                                  {course.label} ({course.duration})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-foreground">Course Specialization *</Label>
+                            <Select
+                              value={selectedCourse}
+                              onValueChange={(val) => {
+                                setSelectedCourse(val);
+                                setSelectedProgram("software");
+                              }}
+                            >
+                              <SelectTrigger className="bg-background">
+                                <SelectValue placeholder="Choose your course" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                                  <SelectItem key={course.id} value={course.label}>
+                                    {course.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-foreground">Software Internship Duration (1–6 Months) *</Label>
+                            <Select
+                              value={String(softwareDurationMonths)}
+                              onValueChange={(value) => {
+                                setSoftwareDurationMonths(Number(value));
+                                setSelectedProgram("software");
+                              }}
+                            >
+                              <SelectTrigger className="bg-background">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {[1, 2, 3, 4, 5, 6].map((months) => (
+                                  <SelectItem key={months} value={String(months)}>
+                                    {months} {months === 1 ? "Month" : "Months"} · {months * 30} days
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
                         </div>
                       )}
                     </CardContent>
@@ -634,24 +802,37 @@ const InternshipEnrollPage = () => {
               })}
             </div>
 
-            {selectedProgram === "hr" && (
-              <Card className="border-primary/20 bg-primary/5">
-                <CardContent className="grid gap-3 pt-5 sm:grid-cols-[1fr_220px] sm:items-center">
-                  <div>
-                    <Label htmlFor="hr-duration">HR Internship Duration</Label>
-                    <p className="mt-1 text-xs text-muted-foreground">Choose 1–6 months. Task deadlines scale with the selected duration.</p>
-                  </div>
-                  <Select value={String(hrDurationMonths)} onValueChange={(value) => setHrDurationMonths(Number(value))}>
-                    <SelectTrigger id="hr-duration"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {[1, 2, 3, 4, 5, 6].map((months) => (
-                        <SelectItem key={months} value={String(months)}>{months} {months === 1 ? "Month" : "Months"} · {months * 30} days</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </CardContent>
-              </Card>
-            )}
+            <Card className="border-primary/20 bg-primary/5">
+              <CardContent className="grid gap-3 pt-5 sm:grid-cols-[1fr_220px] sm:items-center">
+                <div>
+                  <Label htmlFor="internship-duration">
+                    {selectedProgram === "hr" ? "HR Internship Duration" : "Software Internship Duration"}
+                  </Label>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {selectedProgram === "hr"
+                      ? "Choose 1–6 months. Task timers run sequentially (5d / 10d / 5d / 10d) and restart if incomplete."
+                      : "Choose 1–6 months for your selected Software course. Your Offer Letter, ID Card & Certificate reflect this duration."}
+                  </p>
+                </div>
+                <Select
+                  value={String(activeDurationMonths)}
+                  onValueChange={(value) =>
+                    selectedProgram === "hr"
+                      ? setHrDurationMonths(Number(value))
+                      : setSoftwareDurationMonths(Number(value))
+                  }
+                >
+                  <SelectTrigger id="internship-duration"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {[1, 2, 3, 4, 5, 6].map((months) => (
+                      <SelectItem key={months} value={String(months)}>
+                        {months} {months === 1 ? "Month" : "Months"} · {months * 30} days
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </CardContent>
+            </Card>
 
             {alreadyEnrolled && (
               <Alert>
@@ -686,21 +867,41 @@ const InternshipEnrollPage = () => {
             <CardContent className="space-y-5">
               <div className="grid md:grid-cols-2 gap-4">
                 {selectedProgram === "software" && (
-                  <div className="md:col-span-2">
-                    <Label>Software Internship Course Selection *</Label>
-                    <Select value={selectedCourse} onValueChange={setSelectedCourse}>
-                      <SelectTrigger className="mt-1">
-                        <SelectValue placeholder="Select a software internship course" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
-                          <SelectItem key={course.id} value={course.label}>
-                            {course.label} — {course.skills} ({course.duration})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <>
+                    <div>
+                      <Label>Software Internship Course Selection *</Label>
+                      <Select value={selectedCourse} onValueChange={setSelectedCourse}>
+                        <SelectTrigger className="mt-1">
+                          <SelectValue placeholder="Select a software internship course" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SOFTWARE_INTERNSHIP_COURSES.map((course) => (
+                            <SelectItem key={course.id} value={course.label}>
+                              {course.label} — {course.skills}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Software Internship Duration (1–6 Months) *</Label>
+                      <Select
+                        value={String(softwareDurationMonths)}
+                        onValueChange={(value) => setSoftwareDurationMonths(Number(value))}
+                      >
+                        <SelectTrigger className="mt-1">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {[1, 2, 3, 4, 5, 6].map((months) => (
+                            <SelectItem key={months} value={String(months)}>
+                              {months} {months === 1 ? "Month" : "Months"} · {months * 30} days
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
                 )}
                 <div>
                   <Label>Full Name *</Label>
@@ -755,6 +956,75 @@ const InternshipEnrollPage = () => {
                 </div>
               </div>
 
+              <div className="rounded-xl border bg-muted/20 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold flex items-center gap-2">
+                      <Upload className="h-4 w-4 text-primary" />
+                      Identity &amp; Verification Documents *
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Required for both HR &amp; Software internships. Uploaded proofs are visible in the Admin Dashboard for verification.
+                    </p>
+                  </div>
+                  <Badge variant="outline">
+                    {INTERN_PROOF_FIELDS.filter((f) => Boolean(proofFiles[f.key] || existingProofRecord?.[f.pathColumn])).length}
+                    /{INTERN_PROOF_FIELDS.length} Ready
+                  </Badge>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  {INTERN_PROOF_FIELDS.map((field) => {
+                    const selectedFile = proofFiles[field.key];
+                    const existingName = existingProofRecord?.[field.nameColumn] ?? null;
+                    const existingPath = existingProofRecord?.[field.pathColumn] ?? null;
+                    const isUploaded = Boolean(selectedFile || existingPath);
+
+                    return (
+                      <div key={field.key} className="rounded-lg border bg-background p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor={`proof-${field.key}`} className="text-xs font-semibold">
+                            {field.label} *
+                          </Label>
+                          {isUploaded && (
+                            <Badge variant="secondary" className="gap-1 text-[11px]">
+                              <FileCheck2 className="h-3 w-3 text-healthcare" />
+                              {selectedFile ? "Selected" : "Uploaded"}
+                            </Badge>
+                          )}
+                        </div>
+                        <Input
+                          id={`proof-${field.key}`}
+                          type="file"
+                          accept={field.accept}
+                          onChange={(e) => handleProofFileChange(field.key, e.target.files?.[0] || null)}
+                          className="cursor-pointer text-xs file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-primary"
+                        />
+                        {field.key === "passport_photo" && photoPreviewUrl && (
+                          <div className="flex items-center gap-3 pt-1">
+                            <img
+                              src={photoPreviewUrl}
+                              alt="Passport preview"
+                              className="h-12 w-10 rounded border object-cover"
+                            />
+                            <span className="text-[11px] text-muted-foreground truncate">
+                              {selectedFile?.name}
+                            </span>
+                          </div>
+                        )}
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {selectedFile
+                            ? `${selectedFile.name} (${Math.max(1, Math.round(selectedFile.size / 1024))} KB)`
+                            : existingName
+                              ? `Saved proof: ${existingName} (choose a file to replace)`
+                              : field.helperText}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-4 space-y-3">
                 <div className="flex items-start gap-2.5 text-sm">
                   <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
@@ -778,8 +1048,11 @@ const InternshipEnrollPage = () => {
               </div>
 
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => setStep(1)} className="flex-1">Back</Button>
-                <Button onClick={handleContinueFromStep2} className="flex-1">Proceed to Razorpay Checkout</Button>
+                <Button variant="outline" onClick={() => setStep(1)} className="flex-1" disabled={uploadingProofs}>Back</Button>
+                <Button onClick={handleContinueFromStep2} className="flex-1 gap-2" disabled={uploadingProofs}>
+                  {uploadingProofs && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {uploadingProofs ? "Uploading Verification Proofs..." : "Proceed to Razorpay Checkout"}
+                </Button>
               </div>
             </CardContent>
           </Card>
@@ -889,7 +1162,7 @@ const InternshipEnrollPage = () => {
             specialization: selectedProgram === "software" ? selectedCourse : undefined,
             startDate: activatedInternship?.start_date || form.start_date || new Date().toISOString().slice(0, 10),
             endDate: activatedInternship?.end_date || computeEndDate(form.start_date),
-            durationMonths: selectedProgram === "hr" ? hrDurationMonths : undefined,
+            durationMonths: activeDurationMonths,
             issuedAt: new Date().toISOString(),
             email: form.email || user?.email || "",
             mobile: form.mobile,

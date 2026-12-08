@@ -2,6 +2,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { ProgramType } from "@/types/internship";
 import aadhyraLogoSrc from "@/assets/aadhyra-logo.png";
+import aadhyraOfferLogoSrc from "@/assets/aadhyra-logo-offer.png";
 import {
   getOfferLetterClausePages,
   resolveOfferLetterData,
@@ -13,8 +14,8 @@ import {
   type CertificateParams,
 } from "@/lib/certificateTemplate";
 
-const COMPANY_LEGAL_NAME = "AADHYRA TECH VANTA PRIVATE LIMITED";
-const BRAND_NAME = "AADHYRA INNOVATIONS PVT LTD";
+const COMPANY_LEGAL_NAME = "(UNIT OF AADHYRA TECH VANTA PVT LTD)";
+const BRAND_NAME = "AADHYRA INNOVATIONS";
 const BRAND_TAGLINE = "INNOVATE  •  INTEGRATE  •  ELEVATE";
 const COMPANY_ADDRESS =
   "53 (new no.6), 1st cross road, 22nd Main Rd, Marenahalli, 2nd Phase, J. P. Nagar, Bengaluru, Karnataka 560041";
@@ -30,11 +31,10 @@ const SUCCESS_GREEN: [number, number, number] = [21, 128, 61];
 const SUCCESS_BG: [number, number, number] = [220, 252, 231];
 
 let cachedLogoDataUrl: string | null | undefined;
+let cachedOfferLogoDataUrl: string | null | undefined;
 
-async function loadCompanyLogoDataUrl(): Promise<string | null> {
-  if (cachedLogoDataUrl !== undefined) return cachedLogoDataUrl;
+async function loadImageDataUrl(src: string): Promise<string | null> {
   if (typeof window === "undefined" || typeof document === "undefined") {
-    cachedLogoDataUrl = null;
     return null;
   }
 
@@ -56,9 +56,7 @@ async function loadCompanyLogoDataUrl(): Promise<string | null> {
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0);
-        const dataUrl = canvas.toDataURL("image/png");
-        cachedLogoDataUrl = dataUrl;
-        resolve(dataUrl);
+        resolve(canvas.toDataURL("image/png"));
       } catch {
         resolve(null);
       }
@@ -67,8 +65,22 @@ async function loadCompanyLogoDataUrl(): Promise<string | null> {
       clearTimeout(timer);
       resolve(null);
     };
-    img.src = aadhyraLogoSrc;
+    img.src = src;
   });
+}
+
+async function loadCompanyLogoDataUrl(): Promise<string | null> {
+  if (cachedLogoDataUrl !== undefined) return cachedLogoDataUrl;
+  const dataUrl = await loadImageDataUrl(aadhyraLogoSrc);
+  cachedLogoDataUrl = dataUrl;
+  return dataUrl;
+}
+
+async function loadOfferLetterLogoDataUrl(): Promise<string | null> {
+  if (cachedOfferLogoDataUrl !== undefined) return cachedOfferLogoDataUrl;
+  const dataUrl = await loadImageDataUrl(aadhyraOfferLogoSrc);
+  cachedOfferLogoDataUrl = dataUrl;
+  return dataUrl;
 }
 
 function drawHeaderBanner(doc: jsPDF, title: string, subtitle: string, logoDataUrl?: string | null) {
@@ -130,7 +142,7 @@ function drawFooter(doc: jsPDF, extraNote?: string) {
   }
 }
 
-export async function downloadInvoicePdf(params: {
+export interface InvoicePdfParams {
   invoiceNumber: string;
   issuedAt: string;
   internName: string;
@@ -144,7 +156,9 @@ export async function downloadInvoicePdf(params: {
   razorpayPaymentId?: string | null;
   paymentMode?: string;
   paymentStatus?: string;
-}) {
+}
+
+export async function buildInvoicePdf(params: InvoicePdfParams): Promise<jsPDF> {
   const logoDataUrl = await loadCompanyLogoDataUrl();
   const doc = new jsPDF();
   drawHeaderBanner(doc, "TAX / FEE INVOICE", "Official Enrollment Receipt", logoDataUrl);
@@ -237,10 +251,24 @@ export async function downloadInvoicePdf(params: {
     { align: "center" },
   );
 
+  // Highlighted non-refundable policy notice
+  doc.setFillColor(255, 247, 237);
+  doc.setDrawColor(253, 186, 116);
+  doc.roundedRect(14, afterTableY + 23, 182, 10, 2, 2, "FD");
+  doc.setTextColor(154, 52, 18);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text("Note: Any circumstances the amount will not be refunded.", 105, afterTableY + 29.5, { align: "center" });
+
   drawFooter(
     doc,
-    "Note: Enrollment fees cover training/evaluation infrastructure and are non-refundable. Stipend & FTE are performance-based.",
+    "Note: Any circumstances the amount will not be refunded. Stipend & FTE are performance-based.",
   );
+  return doc;
+}
+
+export async function downloadInvoicePdf(params: InvoicePdfParams) {
+  const doc = await buildInvoicePdf(params);
   doc.save(`Invoice_${params.invoiceNumber}.pdf`);
 }
 
@@ -300,7 +328,7 @@ function renderOfferBlocksPage(doc: jsPDF, blocks: OfferTextBlock[]) {
 }
 
 export async function buildOfferLetterPdf(params: OfferLetterParams): Promise<jsPDF> {
-  const logoDataUrl = await loadCompanyLogoDataUrl();
+  const logoDataUrl = await loadOfferLetterLogoDataUrl();
   const data = resolveOfferLetterData(params);
   const [page2, page3, page4] = getOfferLetterClausePages(data);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
@@ -310,7 +338,7 @@ export async function buildOfferLetterPdf(params: OfferLetterParams): Promise<js
 
   if (logoDataUrl) {
     try {
-      doc.addImage(logoDataUrl, "PNG", 82, 18, 46, 46);
+      doc.addImage(logoDataUrl, "PNG", 82, 17, 46, 46);
     } catch {
       // Skip logo if canvas conversion fails in restricted contexts
     }
@@ -319,28 +347,34 @@ export async function buildOfferLetterPdf(params: OfferLetterParams): Promise<js
   doc.setTextColor(29, 102, 193);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15.5);
-  doc.text(data.companyLegalName, 105, 74, { align: "center" });
+  doc.text(data.companyShortName, 105, 71, { align: "center" });
+
+  doc.setFontSize(9.5);
+  doc.text(data.companyUnitLine, 105, 77, { align: "center" });
 
   doc.setTextColor(234, 118, 42);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(10.5);
-  doc.text(`Email: ${data.companyEmail} | Contact: ${data.companyPhone}`, 105, 82, { align: "center" });
+  doc.setFontSize(10);
+  doc.text(`Email: ${data.companyEmail} | Contact: ${data.companyPhone}`, 105, 83.5, { align: "center" });
 
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.5);
-  doc.line(20, 88, 190, 88);
+  doc.line(20, 89, 190, 89);
 
   doc.setTextColor(0, 0, 0);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
-  doc.text("INTERNSHIP OFFER LETTER", 105, 97, { align: "center" });
+  doc.text("INTERNSHIP OFFER LETTER", 105, 97.5, { align: "center" });
 
   doc.setFontSize(10.5);
-  doc.text(data.companyLegalName, 20, 107);
-  doc.text("OFFER LETTER", 20, 114);
+  doc.text(data.companyShortName, 20, 107);
+  doc.setFontSize(9);
+  doc.text(data.companyUnitLine, 20, 112.5);
+  doc.setFontSize(10.5);
+  doc.text("OFFER LETTER", 20, 119);
 
   doc.setFont("helvetica", "normal");
-  let y = 123;
+  let y = 128;
   const lineHeight = 5.2;
   const writeLine = (text: string, gapAfter = 2.2) => {
     const wrapped = doc.splitTextToSize(text, 170);
@@ -355,7 +389,7 @@ export async function buildOfferLetterPdf(params: OfferLetterParams): Promise<js
   writeLine(`Address: ${data.address}`, 6);
 
   writeLine(`Dear ${data.internName},`, 1.5);
-  writeLine(`I am pleased to offer employment on behalf of ${data.companyShortName}`, 1.2);
+  writeLine(`I am pleased to offer employment on behalf of ${data.companyLegalName}`, 1.2);
   writeLine("on the following terms and conditions. Please read this letter carefully.", 2.2);
   writeLine(`Designation: ${data.designation}`, 4.5);
   writeLine(`Date of Joining: ${data.dateOfJoining}`, 2.2);
@@ -421,15 +455,15 @@ export async function buildIdCardPdf(params: {
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text(BRAND_NAME, headerTextX, 10);
+  doc.text(BRAND_NAME, headerTextX, 9.5);
+  doc.setTextColor(219, 234, 254);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.2);
+  doc.text(COMPANY_LEGAL_NAME, headerTextX, 14.3);
   doc.setTextColor(...ACCENT_GOLD);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.5);
-  doc.text(BRAND_TAGLINE, headerTextX, 15);
-  doc.setTextColor(219, 234, 254);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.5);
-  doc.text(COMPANY_LEGAL_NAME, headerTextX, 19.5);
+  doc.setFontSize(6.2);
+  doc.text(BRAND_TAGLINE, headerTextX, 19.2);
 
   // Right-side ID badge pill
   doc.setFillColor(...ACCENT_ORANGE);
