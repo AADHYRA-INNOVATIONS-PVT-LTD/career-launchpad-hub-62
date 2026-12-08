@@ -23,7 +23,7 @@ interface Payment {
   created_at: string;
   razorpay_payment_id: string | null;
   invoice_url: string | null;
-  type: 'course' | 'interview';
+  type: 'course' | 'interview' | 'career';
   course_title?: string;
 }
 
@@ -69,6 +69,20 @@ const DashboardPayments = () => {
         .eq('user_id', user?.id)
         .order('created_at', { ascending: false });
 
+      // Fetch career evaluation fee payments
+      const { data: careerPayments } = await (supabase as any)
+        .from('career_fee_payments')
+        .select(`
+          id,
+          amount_inr,
+          status,
+          created_at,
+          razorpay_payment_id,
+          career_applications(application_code, career_roles(title))
+        `)
+        .eq('user_id', user?.id)
+        .order('created_at', { ascending: false });
+
       // Combine and format payments
       const allPayments: Payment[] = [
         ...(coursePayments || []).map(p => ({
@@ -81,6 +95,16 @@ const DashboardPayments = () => {
           type: 'interview' as const,
           invoice_url: null,
           course_title: 'Interview Evaluation Fee'
+        })),
+        ...(careerPayments || []).map((p: any) => ({
+          id: p.id,
+          amount: p.amount_inr,
+          status: p.status,
+          created_at: p.created_at,
+          razorpay_payment_id: p.razorpay_payment_id,
+          invoice_url: null,
+          type: 'career' as const,
+          course_title: `Career Fee: ${p.career_applications?.career_roles?.title || p.career_applications?.application_code || 'Application'}`
         }))
       ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
@@ -95,8 +119,11 @@ const DashboardPayments = () => {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'completed':
+      case 'success':
+      case 'paid':
         return <Badge className="bg-green-100 text-green-800"><CheckCircle className="h-3 w-3 mr-1" />Paid</Badge>;
       case 'pending':
+      case 'created':
         return <Badge variant="outline" className="text-yellow-600"><Clock className="h-3 w-3 mr-1" />Pending</Badge>;
       case 'failed':
         return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" />Failed</Badge>;
@@ -106,7 +133,7 @@ const DashboardPayments = () => {
   };
 
   const totalPaid = payments
-    .filter(p => p.status === 'completed')
+    .filter(p => p.status === 'completed' || p.status === 'success' || p.status === 'paid')
     .reduce((sum, p) => sum + p.amount, 0);
 
   if (loading) {
@@ -180,11 +207,12 @@ const DashboardPayments = () => {
           <Tabs defaultValue="all">
             <TabsList className="mb-4">
               <TabsTrigger value="all">All</TabsTrigger>
+              <TabsTrigger value="career">Career Fees</TabsTrigger>
               <TabsTrigger value="course">Course Fees</TabsTrigger>
               <TabsTrigger value="interview">Interview Fees</TabsTrigger>
             </TabsList>
 
-            {['all', 'course', 'interview'].map(tab => (
+            {['all', 'career', 'course', 'interview'].map(tab => (
               <TabsContent key={tab} value={tab}>
                 {payments.filter(p => tab === 'all' || p.type === tab).length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground">

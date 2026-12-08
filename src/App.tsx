@@ -28,6 +28,7 @@ import NotFound from "./pages/NotFound";
 import HRInternshipLanding from "./pages/HRInternshipLanding";
 import InternshipPage from "./pages/InternshipPage";
 import JobPage from "./pages/JobPage";
+import CareerApplyPage from "./pages/CareerApplyPage";
 import AdminAuth from "./pages/admin/AdminAuth";
 import CertificateVerifyPage from "./pages/CertificateVerifyPage";
 import InternshipEnrollPage from "./pages/InternshipEnrollPage";
@@ -154,6 +155,7 @@ const App = () => (
             <Route path="/internships/enroll" element={<InternshipEnrollPage />} />
             <Route path="/internships/id-card" element={<IdCardCreatorPage />} />
             <Route path="/career" element={<JobPage />} />
+            <Route path="/career/apply/:roleSlug" element={<ProtectedRoute roles={['student', 'admin']}><CareerApplyPage /></ProtectedRoute>} />
             <Route path="/campus-drive" element={<CampusDrivePage />} />
             <Route path="/student-ambassador" element={<StudentAmbassadorPage />} />
             <Route path="/student-project-payment" element={<StudentProjectPaymentPage />} />
@@ -235,7 +237,6 @@ const App = () => (
               <Route path="interview/:categoryId/:round" element={<InterviewRoundPage />} />
               <Route path="payments" element={<DashboardPayments />} />
               <Route path="certificates" element={<DashboardCertificates />} />
-              <Route path="internship" element={<DashboardInternship />} />
               <Route path="internship" element={<DashboardInternship />} />
               <Route path="applications" element={<DashboardInternship />} />
               <Route path="hr-tasks" element={<HRInternDashboard defaultTab="tasks" />} />
