@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -72,43 +72,97 @@ const AdminProjectDashboard = () => {
   const [projectSearch, setProjectSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | ProjectLoginCategory>("all");
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const mountedRef = useRef(true);
+  const inFlightRef = useRef(false);
+  const queuedRefreshRef = useRef(false);
+  const hasLoadedRef = useRef(false);
+
+  const loadData = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+    if (inFlightRef.current) {
+      queuedRefreshRef.current = true;
+      return;
+    }
+
+    inFlightRef.current = true;
+    if (!silent && !hasLoadedRef.current) {
+      setLoading(true);
+    }
+
     try {
       const [accList, prjList] = await Promise.all([
         fetchAllProjectPortalAccounts(),
         fetchAllStudentProjects(),
       ]);
+
+      const enrichedProjects = await Promise.all(
+        prjList.map(async (project) => {
+          const [paymentSigned, advanceSigned, balanceSigned] = await Promise.all([
+            getStudentProjectPaymentProofUrl(project.payment_proof_url).catch(() => null),
+            getStudentProjectPaymentProofUrl(project.advance_proof_url).catch(() => null),
+            getStudentProjectPaymentProofUrl(project.balance_proof_url).catch(() => null),
+          ]);
+          return {
+            ...project,
+            payment_proof_signed_url: paymentSigned,
+            advance_proof_signed_url: advanceSigned,
+            balance_proof_signed_url: balanceSigned,
+          };
+        }),
+      );
+
+      if (!mountedRef.current) return;
       setAccounts(accList);
-      setStudentProjects(await Promise.all(prjList.map(async (project) => ({
-        ...project,
-        payment_proof_signed_url: await getStudentProjectPaymentProofUrl(project.payment_proof_url),
-        advance_proof_signed_url: await getStudentProjectPaymentProofUrl(project.advance_proof_url),
-        balance_proof_signed_url: await getStudentProjectPaymentProofUrl(project.balance_proof_url),
-      }))));
+      setStudentProjects(enrichedProjects);
+      hasLoadedRef.current = true;
+    } catch {
+      if (mountedRef.current && !hasLoadedRef.current) {
+        toast.error("Unable to load latest project records. Showing cached entries if available.");
+      }
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+        if (queuedRefreshRef.current) {
+          queuedRefreshRef.current = false;
+          void loadData({ silent: true });
+        }
+      }
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void loadData();
-    const onRefresh = () => void loadData();
+    const onRefresh = () => void loadData({ silent: true });
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key === "aadhyra_project_portal_accounts_v1" ||
+        event.key === "aadhyra_hr_student_projects_v1"
+      ) {
+        onRefresh();
+      }
+    };
     window.addEventListener(PROJECT_ACCOUNTS_UPDATED_EVENT, onRefresh);
     window.addEventListener(STUDENT_PROJECTS_UPDATED_EVENT, onRefresh);
-    window.addEventListener("storage", onRefresh);
+    window.addEventListener("storage", onStorage);
     return () => {
+      mountedRef.current = false;
       window.removeEventListener(PROJECT_ACCOUNTS_UPDATED_EVENT, onRefresh);
       window.removeEventListener(STUDENT_PROJECTS_UPDATED_EVENT, onRefresh);
-      window.removeEventListener("storage", onRefresh);
+      window.removeEventListener("storage", onStorage);
     };
   }, [loadData]);
 
   const toggleAccountStatus = async (acc: ProjectPortalAccount) => {
     const nextStatus = acc.status === "active" ? "suspended" : "active";
-    await updateProjectAccountStatus(acc.project_account_id, nextStatus);
-    toast.success(`${acc.project_account_id} marked ${nextStatus}.`);
-    await loadData();
+    try {
+      await updateProjectAccountStatus(acc.project_account_id, nextStatus);
+      toast.success(`${acc.project_account_id} marked ${nextStatus}.`);
+      await loadData({ silent: true });
+    } catch {
+      toast.error(`Failed updating status for ${acc.project_account_id}.`);
+    }
   };
 
   const studentAccounts = accounts.filter((a) => a.category === "student");

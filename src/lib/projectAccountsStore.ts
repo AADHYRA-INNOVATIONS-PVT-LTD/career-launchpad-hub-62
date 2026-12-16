@@ -138,11 +138,15 @@ function readLocalAccounts(): ProjectPortalAccount[] {
   }
 }
 
-function writeLocalAccounts(accounts: ProjectPortalAccount[]) {
+function writeLocalAccounts(accounts: ProjectPortalAccount[], emitEvent = true) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
-    window.dispatchEvent(new CustomEvent(PROJECT_ACCOUNTS_UPDATED_EVENT));
+    const nextValue = JSON.stringify(accounts);
+    if (window.localStorage.getItem(ACCOUNTS_STORAGE_KEY) === nextValue) return;
+    window.localStorage.setItem(ACCOUNTS_STORAGE_KEY, nextValue);
+    if (emitEvent) {
+      window.dispatchEvent(new CustomEvent(PROJECT_ACCOUNTS_UPDATED_EVENT));
+    }
   } catch {
     // Ignore storage quota errors
   }
@@ -169,7 +173,7 @@ export async function fetchAllProjectPortalAccounts(): Promise<ProjectPortalAcco
       .order("created_at", { ascending: false });
     if (!error && Array.isArray(data)) {
       const remote = data as ProjectPortalAccount[];
-      writeLocalAccounts(remote);
+      writeLocalAccounts(remote, false);
       return remote;
     }
   } catch {
