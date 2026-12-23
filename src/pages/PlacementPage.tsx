@@ -9,7 +9,7 @@ import { Search, Code, Heart, Brain, ArrowRight, Users, Building2, Sparkles, Che
 const products = [
   {
     title: "AADHYRA TALENT CONNECT",
-    tagline: "AI-Powered Recruitment — like Apna",
+    tagline: "AI-Powered Recruitment",
     description:
       "Smart job matching, verified candidate profiles, and direct in-app chat between candidates and employers.",
     icon: Search,
@@ -43,7 +43,7 @@ const products = [
   },
   {
     title: "AADHYRA HEALTH CONNECT",
-    tagline: "AI Healthcare & Telemedicine",
+    tagline: "AI Healthcare",
     description:
       "AI symptom checker, online doctor consultations, lab bookings, pharmacy, and home nursing services.",
     icon: Heart,
@@ -60,7 +60,7 @@ const products = [
   },
   {
     title: "AADHYRA LAB",
-    tagline: "Prompt → Project Builder (like Lovable)",
+    tagline: "Prompt → Project Builder",
     description:
       "Describe your idea — our AI generates the full project plan: features, pages, tech stack and data model.",
     icon: Brain,

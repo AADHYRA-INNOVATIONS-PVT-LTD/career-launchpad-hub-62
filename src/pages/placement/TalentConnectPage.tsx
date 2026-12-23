@@ -28,7 +28,7 @@ const TalentConnectPage = () => {
                 AI-Powered Recruitment Platform
               </h1>
               <p className="text-lg text-primary-foreground/80 mb-8">
-                Like Apna — connecting trained professionals with top companies through smart job matching and verified candidate profiles.
+                Connecting trained professionals with top companies through smart job matching and verified candidate profiles.
               </p>
               <div className="flex flex-col sm:flex-row gap-4 justify-center mt-6">
               {/* Passes candidate role context to the central auth router */}
