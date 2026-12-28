@@ -395,7 +395,7 @@ serve(async (req) => {
       }
 
       if (enrollmentId) {
-        const { error: payInsertErr } = await admin.from("course_payments").insert({
+        const basePaymentRecord = {
           user_id: user.id,
           enrollment_id: enrollmentId,
           plan_id: resolvedPlanId,
@@ -405,8 +405,19 @@ serve(async (req) => {
           razorpay_order_id: order.id,
           status: "pending",
           idempotency_key: orderReceipt,
+        };
+        let { error: payInsertErr } = await admin.from("course_payments").insert({
+          ...basePaymentRecord,
           selected_duration_months: selectedDurationMonths,
         });
+        if (
+          payInsertErr &&
+          (payInsertErr.code === "PGRST204" ||
+            payInsertErr.message?.includes("selected_duration_months"))
+        ) {
+          const retry = await admin.from("course_payments").insert(basePaymentRecord);
+          payInsertErr = retry.error;
+        }
         if (payInsertErr) {
           throw new Error(`Could not record payment order: ${payInsertErr.message}`);
         }
