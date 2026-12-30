@@ -107,8 +107,7 @@ const AILabPage = () => {
                 Prompt to <span className="text-gradient">Project</span> in seconds
               </h1>
               <p className="text-lg text-muted-foreground">
-                Describe what you want to build. Our AI plans the features, pages, tech stack, and data model — just like
-                Lovable.
+                Describe what you want to build. Our AI plans the features, pages, tech stack, and data model.
               </p>
             </div>
 

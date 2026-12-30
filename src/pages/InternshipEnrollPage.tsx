@@ -43,6 +43,7 @@ import {
 import { downloadIdCardPdf, downloadInvoicePdf, downloadOfferLetterPdf } from "@/lib/pdfGenerators";
 import { OfferLetterPreview } from "@/components/internship/OfferLetterPreview";
 import type { OfferLetterParams } from "@/lib/offerLetterTemplate";
+import { AMBASSADOR_REF_SESSION_KEY, recordPaidInternshipReferral } from "@/lib/ambassadorStore";
 
 const STEPS = [
   { id: 1, label: "Select Track", icon: Briefcase },
@@ -105,6 +106,22 @@ const InternshipEnrollPage = () => {
   const [existingProofRecord, setExistingProofRecord] = useState<InternEnrollmentDocumentsRecord | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [uploadingProofs, setUploadingProofs] = useState(false);
+  const [ambassadorRefCode, setAmbassadorRefCode] = useState(() => {
+    const urlRef = params.get("ref") || "";
+    if (urlRef) {
+      try {
+        sessionStorage.setItem(AMBASSADOR_REF_SESSION_KEY, urlRef.trim().toUpperCase());
+      } catch {
+        // Ignore storage error
+      }
+      return urlRef.trim().toUpperCase();
+    }
+    try {
+      return sessionStorage.getItem(AMBASSADOR_REF_SESSION_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
 
   const [form, setForm] = useState(() => {
     try {
@@ -605,6 +622,18 @@ const InternshipEnrollPage = () => {
               await linkInternEnrollmentDocumentsToInternship(activeUser.id, selectedProgram, activated.id);
             }
 
+            if (ambassadorRefCode.trim()) {
+              recordPaidInternshipReferral({
+                ambassadorCode: ambassadorRefCode,
+                studentName: form.full_name,
+                studentEmail: form.email || activeUser.email || "",
+                studentMobile: form.mobile,
+                programType: selectedProgram,
+                paymentId: response.razorpay_payment_id,
+                amountPaidInr: displayFee,
+              });
+            }
+
             await refreshProfile();
             setPaymentRef(response.razorpay_payment_id);
             setActivatedInternship(activated);
@@ -849,6 +878,16 @@ const InternshipEnrollPage = () => {
               </Alert>
             )}
 
+            {ambassadorRefCode && (
+              <Alert className="border-blue-200 bg-blue-50/70">
+                <UserCheck className="h-4 w-4 text-blue-600" />
+                <AlertTitle className="text-blue-900">Ambassador Referral Applied</AlertTitle>
+                <AlertDescription className="text-blue-700 text-xs">
+                  Referral ID: <strong className="font-mono">{ambassadorRefCode}</strong> — completing enrollment &amp; payment credits your referring AADHYRA Student Ambassador.
+                </AlertDescription>
+              </Alert>
+            )}
+
             <Button onClick={handleContinueFromStep1} size="lg" className="w-full" disabled={!!alreadyEnrolled}>
               Continue with {spec.title}
             </Button>
@@ -952,6 +991,23 @@ const InternshipEnrollPage = () => {
                     onChange={(e) => setForm({ ...form, address: e.target.value })}
                     placeholder="e.g. 46 Murugan Kovil Street, Sriperumbudur, Kanchipuram, 602105"
                     className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label>Ambassador Referral ID (Optional)</Label>
+                  <Input
+                    value={ambassadorRefCode}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      setAmbassadorRefCode(val);
+                      try {
+                        sessionStorage.setItem(AMBASSADOR_REF_SESSION_KEY, val);
+                      } catch {
+                        // Ignore storage error
+                      }
+                    }}
+                    placeholder="e.g. ADH-AMB-2026-1042"
+                    className="mt-1 font-mono"
                   />
                 </div>
               </div>

@@ -36,6 +36,8 @@ import InternshipEnrollPage from "./pages/InternshipEnrollPage";
 import IdCardCreatorPage from "./pages/IdCardCreatorPage";
 import CampusDrivePage from "./pages/CampusDrivePage";
 import StudentAmbassadorPage from "./pages/StudentAmbassadorPage";
+import AmbassadorOnboardingPage from "./pages/ambassador/AmbassadorOnboardingPage";
+import AmbassadorDashboardPage from "./pages/ambassador/AmbassadorDashboardPage";
 import AssessmentResultsPage from "./pages/AssessmentResultsPage";
 
 // Services Pages
@@ -123,6 +125,7 @@ const AdminSoftwareTasksPage = lazy(() => import("./pages/admin/AdminSoftwareTas
 import AdminEmailsPage from "./pages/admin/AdminEmailsPage";
 import AdminSheetsSyncPage from "./pages/admin/AdminSheetsSyncPage";
 import AdminReportsPage from "./pages/admin/AdminReportsPage";
+import AdminAmbassadorsPage from "./pages/admin/AdminAmbassadorsPage";
 
 // Employer Pages
 import EmployerLayout from "./layouts/EmployerLayout";
@@ -163,6 +166,9 @@ const App = () => (
             <Route path="/career/apply/:roleSlug" element={<ProtectedRoute roles={['student', 'admin']}><CareerApplyPage /></ProtectedRoute>} />
             <Route path="/campus-drive" element={<CampusDrivePage />} />
             <Route path="/student-ambassador" element={<StudentAmbassadorPage />} />
+            <Route path="/campus-ambassador" element={<Navigate to="/student-ambassador" replace />} />
+            <Route path="/ambassador/onboarding" element={<AmbassadorOnboardingPage />} />
+            <Route path="/ambassador/dashboard" element={<AmbassadorDashboardPage />} />
             <Route path="/student-project-payment" element={<StudentProjectPaymentPage />} />
             <Route path="/career/results" element={<AssessmentResultsPage />} />
             <Route path="/placement/talent-connect" element={<TalentConnectPage />} />
@@ -287,6 +293,7 @@ const App = () => (
             <Route path="/admin" element={<ProtectedRoute roles={['admin']}><DashboardLayout isAdmin /></ProtectedRoute>}>
               <Route index element={<AdminDashboard />} />
               <Route path="analytics" element={<AdminAnalytics />} />
+              <Route path="ambassadors" element={<AdminAmbassadorsPage />} />
               <Route path="hr" element={<AdminInternshipsPage programType="hr" />} />
               <Route path="software" element={<AdminInternshipsPage programType="software" />} />
               <Route

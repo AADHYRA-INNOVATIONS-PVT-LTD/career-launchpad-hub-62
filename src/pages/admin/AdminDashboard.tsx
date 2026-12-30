@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { untypedSupabase } from "@/lib/internshipDb";
 import { countUploadedProofs, fetchInternEnrollmentDocumentsByProgram } from "@/lib/internProofs";
 import { InternProofsDialog, type InternProofsViewerTarget } from "@/components/admin/InternProofsDialog";
+import { AMBASSADOR_LEADER_QUOTE, loadAmbassadorState } from "@/lib/ambassadorStore";
 import type { InternEnrollmentDocumentsRecord, InternshipRecord } from "@/types/internship";
 import {
   Users,
@@ -311,6 +312,36 @@ const AdminDashboard = () => {
           })()}
         </CardContent>
       </Card>
+
+      {/* Ambassador Program Portal Quick Access */}
+      {(() => {
+        const ambState = loadAmbassadorState();
+        const totalAmb = ambState.ambassadors.length;
+        const activeAmb = ambState.ambassadors.filter((a) => a.status === "active").length;
+        const pendingProj = ambState.projectRegistrations.filter((p) => p.status === "pending").length;
+        return (
+          <Card className="border-primary/20 bg-gradient-to-r from-[#0F1E5A] to-[#2563EB] text-white shadow-card">
+            <CardContent className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge className="bg-amber-400/20 text-amber-300 border-amber-300/40">
+                    Ambassador Program Portal
+                  </Badge>
+                  <span className="text-xs text-blue-100">
+                    {totalAmb} Total · {activeAmb} Active · {pendingProj} Projects Pending
+                  </span>
+                </div>
+                <p className="text-sm italic text-white/95">“{AMBASSADOR_LEADER_QUOTE}”</p>
+              </div>
+              <Button asChild className="bg-white text-[#0F1E5A] hover:bg-blue-50 font-semibold shrink-0 gap-2">
+                <Link to="/admin/ambassadors">
+                  Open Ambassador Portal <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+        );
+      })()}
 
       <Card className="shadow-card">
         <CardHeader>

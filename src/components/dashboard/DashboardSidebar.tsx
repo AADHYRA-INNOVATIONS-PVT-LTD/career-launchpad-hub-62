@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 const adminMenuItems = [
   { icon: Home, label: "Overview", href: "/admin" },
   { icon: BarChart3, label: "Analytics", href: "/admin/analytics" },
+  { icon: Award, label: "Ambassador Program Portal", href: "/admin/ambassadors" },
   { icon: UserCheck, label: "HR Interns", href: "/admin/hr" },
   { icon: Code, label: "Software Interns", href: "/admin/software" },
   { icon: ClipboardCheck, label: "Software Live Tasks", href: "/admin/software-tasks" },
@@ -114,6 +115,7 @@ const DashboardSidebar = ({
     { icon: CreditCard, label: "Payments", href: "/dashboard/payments" },
     { icon: Award, label: "Certificates", href: "/dashboard/certificates" },
     { icon: Briefcase, label: "Internship", href: "/dashboard/internship" },
+    { icon: Award, label: "Ambassador Portal", href: "/ambassador/dashboard" },
     ...(hasHrTrack ? [{ icon: ClipboardCheck, label: "HR Live Tasks", href: "/dashboard/hr-tasks" }] : []),
     ...(hasSwTrack ? [{ icon: ClipboardCheck, label: "Software Live Tasks", href: "/dashboard/software-tasks" }] : []),
     { icon: IdCard, label: "ID Card & Bill", href: "/dashboard/id-card" },

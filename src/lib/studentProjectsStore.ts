@@ -42,13 +42,15 @@ function readLocalProjects(): HrStudentProject[] {
   }
 }
 
-function writeLocalProjects(projects: HrStudentProject[]) {
+function writeLocalProjects(projects: HrStudentProject[], emitEvent = true) {
   if (typeof window === "undefined") return;
   try {
     const nextValue = JSON.stringify(projects);
     if (window.localStorage.getItem(STORAGE_KEY) === nextValue) return;
     window.localStorage.setItem(STORAGE_KEY, nextValue);
-    window.dispatchEvent(new CustomEvent(STUDENT_PROJECTS_UPDATED_EVENT));
+    if (emitEvent) {
+      window.dispatchEvent(new CustomEvent(STUDENT_PROJECTS_UPDATED_EVENT));
+    }
   } catch {
     // Ignore storage quota errors
   }
@@ -109,7 +111,7 @@ export async function fetchAllStudentProjects(): Promise<HrStudentProject[]> {
       const remote = (data as HrStudentProject[]).sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
       );
-      writeLocalProjects(remote);
+      writeLocalProjects(remote, false);
       return remote;
     }
   } catch {
