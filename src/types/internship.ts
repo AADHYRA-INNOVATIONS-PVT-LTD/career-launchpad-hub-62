@@ -712,7 +712,7 @@ export const INTERNSHIP_CATALOG: Record<ProgramType, ProgramCatalogSpec> = {
       "Trainer-led interactive sessions & meeting links",
       "Curated learning materials & code repositories",
       "Practical weekly assignments with grading & feedback",
-      "Project-based learning & capstone evaluation (zero HR recruitment tasks)",
+      "Project-based learning & capstone evaluation",
     ],
     deliverables: ["Official Offer Letter", "Digital Intern ID Card", "Verified Completion Certificate"],
   },
